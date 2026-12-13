@@ -32,7 +32,18 @@ npm run test     # 运行公式解析、OCR 解析、归因分析单元测试
 npm run build    # TypeScript 类型检查 + PWA 生产构建
 ```
 
-## 让安卓手机连 4G/5G 流量访问 & 多端账号同步
+## 阿里云 ECS 一键部署（Mac / iPhone / 安卓 4G/5G 流量统一访问）
+
+项目已内置零依赖 **Node.js + SQLite** 后端（[`server/index.mjs`](server/index.mjs)），支持账号注册登录与数据持久化存储在服务器磁盘 `/var/lib/fit-journal/fitjournal.db`（每日凌晨 3 点自动备份）。
+
+1. **在阿里云控制台安全组放行 `80` 端口**（入方向：`0.0.0.0/0`）。
+2. **在本机终端执行一键部署脚本**：
+   ```bash
+   bash deploy/deploy-to-aliyun.sh 60.205.57.113
+   ```
+3. 部署完成后，Mac、iPhone 与安卓手机（含 4G/5G 手机流量）直接访问 `http://60.205.57.113`，使用同一邮箱账号登录即可多端数据完全一致。
+
+## 让安卓手机连 4G/5G 流量访问 & 多端账号同步（或使用 Supabase 托管）
 
 `localhost` 和 `192.168.x.x` 只能在同一个 Wi-Fi 下访问。若要在外出时使用 **安卓手机 4G/5G 流量** 与 Mac/iPhone 访问同一份数据，请按以下 3 步部署：
 

@@ -1,0 +1,255 @@
+import type {
+  DietFormula,
+  ExportBackupData,
+  FoodItem,
+  MealLog,
+  UserProfile,
+  WeightLog,
+  WorkoutLog,
+} from '../types/domain';
+import type { AppDataSnapshot, DataRepository } from './repository';
+
+const API_BASE = (
+  (import.meta.env.VITE_API_BASE as string | undefined) || ''
+).replace(/\/$/, '');
+
+const TOKEN_STORAGE_KEY = 'fitjournal_selfhosted_token_v1';
+
+export interface SelfHostedUser {
+  id: string;
+  email: string;
+}
+
+export function getSelfHostedToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setSelfHostedToken(token: string | null): void {
+  try {
+    if (token) {
+      localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    } else {
+      localStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // 忽略存储限制
+  }
+}
+
+async function apiRequest<T>(
+  path: string,
+  options: RequestInit = {},
+  withAuth = true
+): Promise<T> {
+  const headers = new Headers(options.headers);
+  if (options.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  if (withAuth) {
+    const token = getSelfHostedToken();
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
+  }
+
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    headers,
+  });
+
+  const text = await res.text();
+  let json: Record<string, unknown> = {};
+  try {
+    json = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  } catch {
+    // 非 JSON 响应
+  }
+
+  if (!res.ok) {
+    if (res.status === 401 && withAuth) {
+      setSelfHostedToken(null);
+    }
+    const errMsg =
+      typeof json.error === 'string'
+        ? json.error
+        : `请求失败 (${res.status})`;
+    throw new Error(errMsg);
+  }
+
+  return json as T;
+}
+
+export async function probeSelfHostedBackend(): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 2200);
+  try {
+    const res = await fetch(`${API_BASE}/api/health`, {
+      method: 'GET',
+      signal: controller.signal,
+    });
+    if (!res.ok) return false;
+    const data = (await res.json()) as { ok?: boolean; mode?: string };
+    return Boolean(data?.ok && data?.mode === 'selfhosted');
+  } catch {
+    return false;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export async function selfHostedRegister(
+  email: string,
+  password: string
+): Promise<SelfHostedUser> {
+  const data = await apiRequest<{ token: string; user: SelfHostedUser }>(
+    '/api/auth/register',
+    {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    },
+    false
+  );
+  setSelfHostedToken(data.token);
+  return data.user;
+}
+
+export async function selfHostedLogin(
+  email: string,
+  password: string
+): Promise<SelfHostedUser> {
+  const data = await apiRequest<{ token: string; user: SelfHostedUser }>(
+    '/api/auth/login',
+    {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    },
+    false
+  );
+  setSelfHostedToken(data.token);
+  return data.user;
+}
+
+export async function selfHostedGetMe(): Promise<SelfHostedUser | null> {
+  const token = getSelfHostedToken();
+  if (!token) return null;
+  try {
+    const data = await apiRequest<{ user: SelfHostedUser }>('/api/auth/me');
+    return data.user;
+  } catch {
+    setSelfHostedToken(null);
+    return null;
+  }
+}
+
+export function selfHostedSignOut(): void {
+  setSelfHostedToken(null);
+}
+
+export class SelfHostedRepository implements DataRepository {
+  async loadAll(): Promise<AppDataSnapshot> {
+    return apiRequest<AppDataSnapshot>('/api/snapshot');
+  }
+
+  async saveProfile(patch: Partial<UserProfile>): Promise<UserProfile> {
+    return apiRequest<UserProfile>('/api/profile', {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    });
+  }
+
+  async createFormula(
+    input: Omit<DietFormula, 'id' | 'createdAt'>
+  ): Promise<DietFormula> {
+    return apiRequest<DietFormula>('/api/formulas', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  }
+
+  async updateFormula(
+    id: string,
+    input: Partial<Omit<DietFormula, 'id' | 'createdAt'>>
+  ): Promise<DietFormula> {
+    return apiRequest<DietFormula>(`/api/formulas/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    });
+  }
+
+  async deleteFormula(id: string): Promise<void> {
+    await apiRequest(`/api/formulas/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async createFood(input: Omit<FoodItem, 'id' | 'createdAt'>): Promise<FoodItem> {
+    return apiRequest<FoodItem>('/api/foods', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  }
+
+  async updateFood(
+    id: string,
+    input: Partial<Omit<FoodItem, 'id' | 'createdAt'>>
+  ): Promise<FoodItem> {
+    return apiRequest<FoodItem>(`/api/foods/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    });
+  }
+
+  async deleteFood(id: string): Promise<void> {
+    await apiRequest(`/api/foods/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async createMealLog(input: Omit<MealLog, 'id' | 'createdAt'>): Promise<MealLog> {
+    return apiRequest<MealLog>('/api/meals', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  }
+
+  async deleteMealLog(id: string): Promise<void> {
+    await apiRequest(`/api/meals/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async createWorkoutLog(
+    input: Omit<WorkoutLog, 'id' | 'createdAt'>
+  ): Promise<WorkoutLog> {
+    return apiRequest<WorkoutLog>('/api/workouts', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  }
+
+  async deleteWorkoutLog(id: string): Promise<void> {
+    await apiRequest(`/api/workouts/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async upsertWeightLog(
+    input: Omit<WeightLog, 'id' | 'createdAt'>
+  ): Promise<WeightLog> {
+    return apiRequest<WeightLog>('/api/weights', {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    });
+  }
+
+  async importBackup(backup: ExportBackupData): Promise<void> {
+    await apiRequest('/api/import', {
+      method: 'POST',
+      body: JSON.stringify(backup),
+    });
+  }
+}

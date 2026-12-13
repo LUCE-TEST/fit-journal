@@ -1,0 +1,749 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  hashPassword,
+  loadOrCreateSecret,
+  signToken,
+  verifyPassword,
+  verifyToken,
+} from './auth.mjs';
+import {
+  getSnapshot,
+  mapFood,
+  mapFormula,
+  mapMeal,
+  mapProfile,
+  mapWeight,
+  mapWorkout,
+  openDatabase,
+  seedUserDefaults,
+} from './db.mjs';
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+};
+
+function sendJson(res, status, data) {
+  const body = JSON.stringify(data);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+  });
+  res.end(body);
+}
+
+function readJsonBody(req, maxBytes = 2 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    req.on('data', (chunk) => {
+      total += chunk.length;
+      if (total > maxBytes) {
+        reject(new Error('请求体过大'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (chunks.length === 0) {
+        resolve({});
+        return;
+      }
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      } catch {
+        reject(new Error('JSON 格式无效'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function serveStaticFile(res, distDir, reqPath) {
+  if (!distDir || !fs.existsSync(distDir)) {
+    sendJson(res, 404, { error: '前端尚未构建（缺少 dist 目录）' });
+    return;
+  }
+
+  const safePath = path
+    .normalize(decodeURIComponent(reqPath.split('?')[0]))
+    .replace(/^(\.\.[/\\])+/, '');
+  let target = path.join(distDir, safePath === '/' ? 'index.html' : safePath);
+
+  if (!fs.existsSync(target) || fs.statSync(target).isDirectory()) {
+    target = path.join(distDir, 'index.html');
+  }
+
+  if (!fs.existsSync(target)) {
+    sendJson(res, 404, { error: '页面不存在' });
+    return;
+  }
+
+  const ext = path.extname(target).toLowerCase();
+  const mime = MIME_TYPES[ext] || 'application/octet-stream';
+  const cacheControl =
+    ext === '.html' || target.endsWith('sw.js')
+      ? 'no-cache'
+      : 'public, max-age=31536000, immutable';
+
+  res.writeHead(200, {
+    'Content-Type': mime,
+    'Cache-Control': cacheControl,
+  });
+  fs.createReadStream(target).pipe(res);
+}
+
+export function createFitJournalServer({
+  dataDir = path.resolve(process.cwd(), 'data'),
+  distDir = path.resolve(process.cwd(), 'dist'),
+} = {}) {
+  const db = openDatabase(dataDir);
+  const jwtSecret = loadOrCreateSecret(dataDir);
+
+  function requireAuth(req, res) {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ')
+      ? authHeader.slice(7).trim()
+      : '';
+    const payload = verifyToken(token, jwtSecret);
+    if (!payload || !payload.sub) {
+      sendJson(res, 401, { error: '登录已失效，请重新登录' });
+      return null;
+    }
+    const userRow = db
+      .prepare('SELECT id, email FROM users WHERE id = ?')
+      .get(payload.sub);
+    if (!userRow) {
+      sendJson(res, 401, { error: '账号不存在，请重新登录' });
+      return null;
+    }
+    return userRow;
+  }
+
+  const server = http.createServer(async (req, res) => {
+    const method = req.method || 'GET';
+    const rawUrl = req.url || '/';
+    const urlPath = rawUrl.split('?')[0];
+
+    if (method === 'OPTIONS') {
+      res.writeHead(204, {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+        'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+      });
+      res.end();
+      return;
+    }
+
+    try {
+      if (urlPath === '/api/health' && method === 'GET') {
+        sendJson(res, 200, { ok: true, mode: 'selfhosted' });
+        return;
+      }
+
+      if (urlPath === '/api/auth/register' && method === 'POST') {
+        const body = await readJsonBody(req);
+        const email = String(body.email || '').trim().toLowerCase();
+        const password = String(body.password || '');
+        if (!email || !email.includes('@')) {
+          sendJson(res, 400, { error: '请输入有效的邮箱地址' });
+          return;
+        }
+        if (password.length < 6) {
+          sendJson(res, 400, { error: '密码至少需要 6 位' });
+          return;
+        }
+        const existing = db
+          .prepare('SELECT id FROM users WHERE email = ?')
+          .get(email);
+        if (existing) {
+          sendJson(res, 409, { error: '该邮箱已注册，请直接切换到「账号登录」' });
+          return;
+        }
+
+        const userId = crypto.randomUUID();
+        const now = new Date().toISOString();
+        const pwHash = hashPassword(password);
+        db.prepare(
+          'INSERT INTO users (id, email, password_hash, created_at) VALUES (?, ?, ?, ?)'
+        ).run(userId, email, pwHash, now);
+        seedUserDefaults(db, userId);
+
+        const token = signToken({ sub: userId, email }, jwtSecret);
+        sendJson(res, 201, { token, user: { id: userId, email } });
+        return;
+      }
+
+      if (urlPath === '/api/auth/login' && method === 'POST') {
+        const body = await readJsonBody(req);
+        const email = String(body.email || '').trim().toLowerCase();
+        const password = String(body.password || '');
+        const row = db
+          .prepare('SELECT id, email, password_hash FROM users WHERE email = ?')
+          .get(email);
+        if (!row || !verifyPassword(password, row.password_hash)) {
+          sendJson(res, 401, { error: '邮箱或密码不正确，请检查后重试' });
+          return;
+        }
+        const token = signToken({ sub: row.id, email: row.email }, jwtSecret);
+        sendJson(res, 200, { token, user: { id: row.id, email: row.email } });
+        return;
+      }
+
+      if (urlPath === '/api/auth/me' && method === 'GET') {
+        const user = requireAuth(req, res);
+        if (!user) return;
+        sendJson(res, 200, { user });
+        return;
+      }
+
+      if (urlPath === '/api/snapshot' && method === 'GET') {
+        const user = requireAuth(req, res);
+        if (!user) return;
+        sendJson(res, 200, getSnapshot(db, user.id));
+        return;
+      }
+
+      if (urlPath === '/api/profile' && method === 'PUT') {
+        const user = requireAuth(req, res);
+        if (!user) return;
+        const body = await readJsonBody(req);
+        const cur = db
+          .prepare('SELECT * FROM profiles WHERE user_id = ?')
+          .get(user.id);
+        if (!cur) {
+          seedUserDefaults(db, user.id);
+        }
+        const latest = db
+          .prepare('SELECT * FROM profiles WHERE user_id = ?')
+          .get(user.id);
+
+        const nextWeight =
+          body.currentWeightKg !== undefined
+            ? Number(body.currentWeightKg)
+            : Number(latest.current_weight_kg);
+        const nextTarget =
+          body.targetWeightKg !== undefined
+            ? Number(body.targetWeightKg)
+            : Number(latest.target_weight_kg);
+        const nextFormulaId =
+          body.activeFormulaId !== undefined
+            ? body.activeFormulaId
+            : latest.active_formula_id;
+        const nextGoalMin =
+          body.dailyStairGoalMin !== undefined
+            ? Number(body.dailyStairGoalMin)
+            : Number(latest.daily_stair_goal_min);
+        const nextPlanned =
+          body.plannedFoodIds !== undefined
+            ? JSON.stringify(
+                Array.isArray(body.plannedFoodIds) ? body.plannedFoodIds : []
+              )
+            : latest.planned_food_ids;
+        const now = new Date().toISOString();
+
+        db.prepare(`
+          UPDATE profiles
+          SET current_weight_kg = ?, target_weight_kg = ?, active_formula_id = ?, daily_stair_goal_min = ?, planned_food_ids = ?, updated_at = ?
+          WHERE user_id = ?
+        `).run(
+          nextWeight,
+          nextTarget,
+          nextFormulaId,
+          nextGoalMin,
+          nextPlanned,
+          now,
+          user.id
+        );
+
+        const updated = db
+          .prepare('SELECT * FROM profiles WHERE user_id = ?')
+          .get(user.id);
+        sendJson(res, 200, mapProfile(updated));
+        return;
+      }
+
+      if (urlPath === '/api/formulas' && method === 'POST') {
+        const user = requireAuth(req, res);
+        if (!user) return;
+        const body = await readJsonBody(req);
+        const id = crypto.randomUUID();
+        const now = new Date().toISOString();
+        db.prepare(`
+          INSERT INTO diet_formulas (id, user_id, name, description, mode, carbs_expr, protein_expr, fat_expr, is_preset, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          id,
+          user.id,
+          String(body.name || ''),
+          String(body.description || ''),
+          body.mode === 'expression' ? 'expression' : 'multiplier',
+          String(body.carbsExpr || 'weight * 2.0'),
+          String(body.proteinExpr || 'weight * 1.8'),
+          String(body.fatExpr || 'weight * 0.7'),
+          body.isPreset ? 1 : 0,
+          now
+        );
+        const row = db
+          .prepare('SELECT * FROM diet_formulas WHERE id = ? AND user_id = ?')
+          .get(id, user.id);
+        sendJson(res, 201, mapFormula(row));
+        return;
+      }
+
+      if (urlPath.startsWith('/api/formulas/')) {
+        const user = requireAuth(req, res);
+        if (!user) return;
+        const id = decodeURIComponent(urlPath.slice('/api/formulas/'.length));
+        const existing = db
+          .prepare('SELECT * FROM diet_formulas WHERE id = ? AND user_id = ?')
+          .get(id, user.id);
+        if (!existing) {
+          sendJson(res, 404, { error: '未找到公式' });
+          return;
+        }
+        if (method === 'PUT') {
+          const body = await readJsonBody(req);
+          db.prepare(`
+            UPDATE diet_formulas
+            SET name = ?, description = ?, mode = ?, carbs_expr = ?, protein_expr = ?, fat_expr = ?, is_preset = ?
+            WHERE id = ? AND user_id = ?
+          `).run(
+            body.name !== undefined ? String(body.name) : existing.name,
+            body.description !== undefined
+              ? String(body.description)
+              : existing.description,
+            body.mode !== undefined ? String(body.mode) : existing.mode,
+            body.carbsExpr !== undefined
+              ? String(body.carbsExpr)
+              : existing.carbs_expr,
+            body.proteinExpr !== undefined
+              ? String(body.proteinExpr)
+              : existing.protein_expr,
+            body.fatExpr !== undefined
+              ? String(body.fatExpr)
+              : existing.fat_expr,
+            body.isPreset !== undefined ? (body.isPreset ? 1 : 0) : existing.is_preset,
+            id,
+            user.id
+          );
+          const updated = db
+            .prepare('SELECT * FROM diet_formulas WHERE id = ? AND user_id = ?')
+            .get(id, user.id);
+          sendJson(res, 200, mapFormula(updated));
+          return;
+        }
+        if (method === 'DELETE') {
+          db.prepare('DELETE FROM diet_formulas WHERE id = ? AND user_id = ?').run(
+            id,
+            user.id
+          );
+          sendJson(res, 200, { ok: true });
+          return;
+        }
+      }
+
+      if (urlPath === '/api/foods' && method === 'POST') {
+        const user = requireAuth(req, res);
+        if (!user) return;
+        const body = await readJsonBody(req);
+        const id = crypto.randomUUID();
+        const now = new Date().toISOString();
+        db.prepare(`
+          INSERT INTO foods (id, user_id, name, brand, basis_type, serving_size_g, calories_kcal, carbs_g, protein_g, fat_g, source, raw_ocr_text, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          id,
+          user.id,
+          String(body.name || ''),
+          String(body.brand || ''),
+          String(body.basisType || 'per_100g'),
+          body.servingSizeG !== null && body.servingSizeG !== undefined
+            ? Number(body.servingSizeG)
+            : null,
+          Number(body.caloriesKcal || 0),
+          Number(body.carbsG || 0),
+          Number(body.proteinG || 0),
+          Number(body.fatG || 0),
+          body.source === 'ocr' ? 'ocr' : 'manual',
+          body.rawOcrText ?? null,
+          now
+        );
+        const row = db
+          .prepare('SELECT * FROM foods WHERE id = ? AND user_id = ?')
+          .get(id, user.id);
+        sendJson(res, 201, mapFood(row));
+        return;
+      }
+
+      if (urlPath.startsWith('/api/foods/')) {
+        const user = requireAuth(req, res);
+        if (!user) return;
+        const id = decodeURIComponent(urlPath.slice('/api/foods/'.length));
+        const existing = db
+          .prepare('SELECT * FROM foods WHERE id = ? AND user_id = ?')
+          .get(id, user.id);
+        if (!existing) {
+          sendJson(res, 404, { error: '未找到食物' });
+          return;
+        }
+        if (method === 'PUT') {
+          const body = await readJsonBody(req);
+          db.prepare(`
+            UPDATE foods
+            SET name = ?, brand = ?, basis_type = ?, serving_size_g = ?, calories_kcal = ?, carbs_g = ?, protein_g = ?, fat_g = ?, source = ?, raw_ocr_text = ?
+            WHERE id = ? AND user_id = ?
+          `).run(
+            body.name !== undefined ? String(body.name) : existing.name,
+            body.brand !== undefined ? String(body.brand) : existing.brand,
+            body.basisType !== undefined
+              ? String(body.basisType)
+              : existing.basis_type,
+            body.servingSizeG !== undefined
+              ? body.servingSizeG === null
+                ? null
+                : Number(body.servingSizeG)
+              : existing.serving_size_g,
+            body.caloriesKcal !== undefined
+              ? Number(body.caloriesKcal)
+              : existing.calories_kcal,
+            body.carbsG !== undefined ? Number(body.carbsG) : existing.carbs_g,
+            body.proteinG !== undefined
+              ? Number(body.proteinG)
+              : existing.protein_g,
+            body.fatG !== undefined ? Number(body.fatG) : existing.fat_g,
+            body.source !== undefined ? String(body.source) : existing.source,
+            body.rawOcrText !== undefined
+              ? body.rawOcrText
+              : existing.raw_ocr_text,
+            id,
+            user.id
+          );
+          const updated = db
+            .prepare('SELECT * FROM foods WHERE id = ? AND user_id = ?')
+            .get(id, user.id);
+          sendJson(res, 200, mapFood(updated));
+          return;
+        }
+        if (method === 'DELETE') {
+          db.prepare('DELETE FROM foods WHERE id = ? AND user_id = ?').run(
+            id,
+            user.id
+          );
+          sendJson(res, 200, { ok: true });
+          return;
+        }
+      }
+
+      if (urlPath === '/api/meals' && method === 'POST') {
+        const user = requireAuth(req, res);
+        if (!user) return;
+        const body = await readJsonBody(req);
+        const id = crypto.randomUUID();
+        const now = new Date().toISOString();
+        let foodId = body.foodId ?? null;
+        if (foodId) {
+          const owned = db
+            .prepare('SELECT id FROM foods WHERE id = ? AND user_id = ?')
+            .get(foodId, user.id);
+          if (!owned) foodId = null;
+        }
+        db.prepare(`
+          INSERT INTO meal_logs (id, user_id, log_date, meal_type, food_id, food_name_snapshot, amount_g, servings, calories_kcal, carbs_g, protein_g, fat_g, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          id,
+          user.id,
+          String(body.logDate),
+          String(body.mealType || 'lunch'),
+          foodId,
+          String(body.foodNameSnapshot || ''),
+          Number(body.amountG || 0),
+          body.servings !== null && body.servings !== undefined
+            ? Number(body.servings)
+            : null,
+          Number(body.caloriesKcal || 0),
+          Number(body.carbsG || 0),
+          Number(body.proteinG || 0),
+          Number(body.fatG || 0),
+          now
+        );
+        const row = db
+          .prepare('SELECT * FROM meal_logs WHERE id = ? AND user_id = ?')
+          .get(id, user.id);
+        sendJson(res, 201, mapMeal(row));
+        return;
+      }
+
+      if (urlPath.startsWith('/api/meals/') && method === 'DELETE') {
+        const user = requireAuth(req, res);
+        if (!user) return;
+        const id = decodeURIComponent(urlPath.slice('/api/meals/'.length));
+        const info = db
+          .prepare('DELETE FROM meal_logs WHERE id = ? AND user_id = ?')
+          .run(id, user.id);
+        if (info.changes === 0) {
+          sendJson(res, 404, { error: '未找到饮食记录' });
+          return;
+        }
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      if (urlPath === '/api/workouts' && method === 'POST') {
+        const user = requireAuth(req, res);
+        if (!user) return;
+        const body = await readJsonBody(req);
+        const id = crypto.randomUUID();
+        const now = new Date().toISOString();
+        db.prepare(`
+          INSERT INTO workout_logs (id, user_id, log_date, exercise_type, duration_seconds, started_at, ended_at, estimated_kcal, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          id,
+          user.id,
+          String(body.logDate),
+          String(body.exerciseType || 'stair_climbing'),
+          Math.max(1, Math.round(Number(body.durationSeconds || 1))),
+          body.startedAt ?? null,
+          body.endedAt ?? null,
+          Number(body.estimatedKcal || 0),
+          now
+        );
+        const row = db
+          .prepare('SELECT * FROM workout_logs WHERE id = ? AND user_id = ?')
+          .get(id, user.id);
+        sendJson(res, 201, mapWorkout(row));
+        return;
+      }
+
+      if (urlPath.startsWith('/api/workouts/') && method === 'DELETE') {
+        const user = requireAuth(req, res);
+        if (!user) return;
+        const id = decodeURIComponent(urlPath.slice('/api/workouts/'.length));
+        const info = db
+          .prepare('DELETE FROM workout_logs WHERE id = ? AND user_id = ?')
+          .run(id, user.id);
+        if (info.changes === 0) {
+          sendJson(res, 404, { error: '未找到运动记录' });
+          return;
+        }
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      if (urlPath === '/api/weights' && method === 'PUT') {
+        const user = requireAuth(req, res);
+        if (!user) return;
+        const body = await readJsonBody(req);
+        const logDate = String(body.logDate);
+        const weightKg = Number(body.weightKg);
+        const notes = String(body.notes || '');
+        const existing = db
+          .prepare(
+            'SELECT * FROM weight_logs WHERE user_id = ? AND log_date = ?'
+          )
+          .get(user.id, logDate);
+
+        if (existing) {
+          db.prepare(
+            'UPDATE weight_logs SET weight_kg = ?, notes = ? WHERE id = ? AND user_id = ?'
+          ).run(weightKg, notes, existing.id, user.id);
+        } else {
+          db.prepare(
+            'INSERT INTO weight_logs (id, user_id, log_date, weight_kg, notes, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+          ).run(
+            crypto.randomUUID(),
+            user.id,
+            logDate,
+            weightKg,
+            notes,
+            new Date().toISOString()
+          );
+        }
+
+        const row = db
+          .prepare(
+            'SELECT * FROM weight_logs WHERE user_id = ? AND log_date = ?'
+          )
+          .get(user.id, logDate);
+        sendJson(res, 200, mapWeight(row));
+        return;
+      }
+
+      if (urlPath === '/api/import' && method === 'POST') {
+        const user = requireAuth(req, res);
+        if (!user) return;
+        const backup = await readJsonBody(req);
+        const now = new Date().toISOString();
+
+        if (backup.profile) {
+          db.prepare(`
+            UPDATE profiles
+            SET current_weight_kg = ?, target_weight_kg = ?, daily_stair_goal_min = ?, updated_at = ?
+            WHERE user_id = ?
+          `).run(
+            Number(backup.profile.currentWeightKg || 65),
+            Number(backup.profile.targetWeightKg || 60),
+            Number(backup.profile.dailyStairGoalMin || 30),
+            now,
+            user.id
+          );
+        }
+
+        if (Array.isArray(backup.weightLogs)) {
+          for (const w of backup.weightLogs) {
+            const exists = db
+              .prepare(
+                'SELECT id FROM weight_logs WHERE user_id = ? AND log_date = ?'
+              )
+              .get(user.id, String(w.logDate));
+            if (exists) {
+              db.prepare(
+                'UPDATE weight_logs SET weight_kg = ?, notes = ? WHERE id = ? AND user_id = ?'
+              ).run(Number(w.weightKg), String(w.notes || ''), exists.id, user.id);
+            } else {
+              db.prepare(
+                'INSERT INTO weight_logs (id, user_id, log_date, weight_kg, notes, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+              ).run(
+                crypto.randomUUID(),
+                user.id,
+                String(w.logDate),
+                Number(w.weightKg),
+                String(w.notes || ''),
+                now
+              );
+            }
+          }
+        }
+
+        if (Array.isArray(backup.foods)) {
+          const insertFood = db.prepare(`
+            INSERT INTO foods (id, user_id, name, brand, basis_type, serving_size_g, calories_kcal, carbs_g, protein_g, fat_g, source, raw_ocr_text, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `);
+          for (const f of backup.foods) {
+            insertFood.run(
+              crypto.randomUUID(),
+              user.id,
+              String(f.name),
+              String(f.brand || ''),
+              String(f.basisType || 'per_100g'),
+              f.servingSizeG ?? null,
+              Number(f.caloriesKcal || 0),
+              Number(f.carbsG || 0),
+              Number(f.proteinG || 0),
+              Number(f.fatG || 0),
+              f.source === 'ocr' ? 'ocr' : 'manual',
+              f.rawOcrText ?? null,
+              now
+            );
+          }
+        }
+
+        if (Array.isArray(backup.mealLogs)) {
+          const insertMeal = db.prepare(`
+            INSERT INTO meal_logs (id, user_id, log_date, meal_type, food_id, food_name_snapshot, amount_g, servings, calories_kcal, carbs_g, protein_g, fat_g, created_at)
+            VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)
+          `);
+          for (const m of backup.mealLogs) {
+            insertMeal.run(
+              crypto.randomUUID(),
+              user.id,
+              String(m.logDate),
+              String(m.mealType || 'lunch'),
+              String(m.foodNameSnapshot || ''),
+              Number(m.amountG || 0),
+              m.servings ?? null,
+              Number(m.caloriesKcal || 0),
+              Number(m.carbsG || 0),
+              Number(m.proteinG || 0),
+              Number(m.fatG || 0),
+              now
+            );
+          }
+        }
+
+        if (Array.isArray(backup.workoutLogs)) {
+          const insertWorkout = db.prepare(`
+            INSERT INTO workout_logs (id, user_id, log_date, exercise_type, duration_seconds, started_at, ended_at, estimated_kcal, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `);
+          for (const wk of backup.workoutLogs) {
+            insertWorkout.run(
+              crypto.randomUUID(),
+              user.id,
+              String(wk.logDate),
+              String(wk.exerciseType || 'stair_climbing'),
+              Math.max(1, Math.round(Number(wk.durationSeconds || 1))),
+              wk.startedAt ?? null,
+              wk.endedAt ?? null,
+              Number(wk.estimatedKcal || 0),
+              now
+            );
+          }
+        }
+
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      if (urlPath.startsWith('/api/')) {
+        sendJson(res, 404, { error: 'API 路径不存在' });
+        return;
+      }
+
+      serveStaticFile(res, distDir, urlPath);
+    } catch (err) {
+      sendJson(res, 500, {
+        error: err instanceof Error ? err.message : '服务器内部错误',
+      });
+    }
+  });
+
+  return {
+    server,
+    db,
+    close: () =>
+      new Promise((resolve) => {
+        server.close(() => {
+          db.close();
+          resolve();
+        });
+      }),
+  };
+}
+
+// 作为独立进程启动时直接监听指定端口
+const currentFile = fileURLToPath(import.meta.url);
+if (process.argv[1] && path.resolve(process.argv[1]) === currentFile) {
+  const port = Number(process.env.PORT || 3000);
+  const dataDir =
+    process.env.DATA_DIR || path.resolve(process.cwd(), 'data');
+  const distDir =
+    process.env.DIST_DIR || path.resolve(process.cwd(), 'dist');
+
+  const { server } = createFitJournalServer({ dataDir, distDir });
+  server.listen(port, '0.0.0.0', () => {
+    console.log(
+      `[FitJournal Server] Listening on http://0.0.0.0:${port} (dataDir=${dataDir})`
+    );
+  });
+}

@@ -9,11 +9,12 @@ import {
   ShieldCheck,
   Smartphone,
 } from 'lucide-react';
-import { isSupabaseConfigured } from '../services/supabaseClient';
 import { useApp } from '../store/AppContext';
 
 export const AuthGate: React.FC = () => {
   const {
+    backendProvider,
+    isCloudBackendConfigured,
     signInWithEmail,
     signUpWithEmail,
     enterLocalGuestMode,
@@ -55,13 +56,15 @@ export const AuthGate: React.FC = () => {
             轻步健身 · FitJournal
           </h1>
           <p className="mt-1.5 text-xs leading-relaxed text-[#7A7066]">
-            登录同一账号，Mac / iPhone / 安卓（含手机流量）全端数据实时统一
+            {backendProvider === 'selfhosted'
+              ? '阿里云私有服务器 · 登录同一账号，Mac / iPhone / 安卓（含 4G/5G 流量）全端数据实时统一'
+              : '登录同一账号，Mac / iPhone / 安卓（含手机流量）全端数据实时统一'}
           </p>
         </div>
 
         {/* 主卡片 */}
         <div className="rounded-3xl border border-[#E8E0D5] bg-white p-6 shadow-sm">
-          {isSupabaseConfigured ? (
+          {isCloudBackendConfigured ? (
             <div className="space-y-4">
               <div className="flex gap-1.5 rounded-2xl bg-[#F3EDE4] p-1">
                 <button

@@ -20,6 +20,15 @@ import {
   createStarterFormulas,
   createStarterProfile,
 } from '../services/seedData';
+import {
+  SelfHostedRepository,
+  probeSelfHostedBackend,
+  selfHostedGetMe,
+  selfHostedLogin,
+  selfHostedRegister,
+  selfHostedSignOut,
+  type SelfHostedUser,
+} from '../services/selfHostedClient';
 import { isSupabaseConfigured, supabase } from '../services/supabaseClient';
 import type {
   DietFormula,
@@ -32,6 +41,9 @@ import type {
 
 export type ActiveTab = 'diet' | 'foods' | 'workout' | 'analytics';
 
+export type BackendProvider = 'selfhosted' | 'supabase' | 'local';
+export type AuthUser = User | SelfHostedUser;
+
 interface ToastMessage {
   id: number;
   text: string;
@@ -40,13 +52,15 @@ interface ToastMessage {
 
 interface AppContextValue extends AppDataSnapshot {
   authReady: boolean;
+  backendProvider: BackendProvider;
+  isCloudBackendConfigured: boolean;
   localGuestMode: boolean;
   loading: boolean;
   syncing: boolean;
   lastSyncedAt: string | null;
   hasLocalDraftData: boolean;
   syncMode: 'cloud' | 'local';
-  user: User | null;
+  user: AuthUser | null;
   activeTab: ActiveTab;
   setActiveTab: (tab: ActiveTab) => void;
   activeFormula: DietFormula | null;
@@ -109,8 +123,11 @@ function formatAuthError(err: unknown): string {
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
-  const [user, setUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState(!isSupabaseConfigured);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [backendProvider, setBackendProvider] = useState<BackendProvider>(
+    isSupabaseConfigured ? 'supabase' : 'local'
+  );
+  const [authReady, setAuthReady] = useState(false);
   const [localGuestMode, setLocalGuestMode] = useState(false);
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -145,40 +162,67 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     []
   );
 
-  // 监听 Supabase Auth 会话状态
+  // 探测后端类型（优先同域自建阿里云后端，其次 Supabase，最后本机模式）
   useEffect(() => {
-    if (!supabase) {
-      setAuthReady(true);
-      return;
-    }
     let mounted = true;
-    supabase.auth.getSession().then(({ data }) => {
+    let supabaseUnsub: (() => void) | undefined;
+
+    async function initBackend() {
+      const hasSelfHosted = await probeSelfHostedBackend();
       if (!mounted) return;
-      setUser(data.session?.user ?? null);
+
+      if (hasSelfHosted) {
+        setBackendProvider('selfhosted');
+        const me = await selfHostedGetMe();
+        if (!mounted) return;
+        setUser(me);
+        setAuthReady(true);
+        return;
+      }
+
+      if (supabase) {
+        setBackendProvider('supabase');
+        const { data } = await supabase.auth.getSession();
+        if (!mounted) return;
+        setUser(data.session?.user ?? null);
+        setAuthReady(true);
+        const {
+          data: { subscription },
+        } = supabase.auth.onAuthStateChange((_event, session) => {
+          setUser(session?.user ?? null);
+        });
+        supabaseUnsub = () => subscription.unsubscribe();
+        return;
+      }
+
+      setBackendProvider('local');
       setAuthReady(true);
-    });
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ?? null);
-    });
+    }
+
+    void initBackend();
     return () => {
       mounted = false;
-      subscription.unsubscribe();
+      if (supabaseUnsub) supabaseUnsub();
     };
   }, []);
 
-  const syncMode: 'cloud' | 'local' = user && supabase ? 'cloud' : 'local';
+  const isCloudBackendConfigured =
+    backendProvider === 'selfhosted' || backendProvider === 'supabase';
+  const syncMode: 'cloud' | 'local' =
+    user && isCloudBackendConfigured ? 'cloud' : 'local';
 
   const repo: DataRepository = useMemo(() => {
-    if (user && supabase) {
+    if (backendProvider === 'selfhosted' && user) {
+      return new SelfHostedRepository();
+    }
+    if (backendProvider === 'supabase' && user && supabase) {
       return new SupabaseRepository(user.id);
     }
     return new LocalRepository();
-  }, [user]);
+  }, [backendProvider, user]);
 
   const canAccessData = Boolean(
-    authReady && (user !== null || (!isSupabaseConfigured && localGuestMode))
+    authReady && (user !== null || (!isCloudBackendConfigured && localGuestMode))
   );
 
   const refreshData = useCallback(
@@ -235,12 +279,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     document.addEventListener('visibilitychange', handleVisibleOrOnline);
     window.addEventListener('online', handleVisibleOrOnline);
 
+    // 自建阿里云后端采用 25 秒轻量轮询，保证多端变更自动同步
+    const pollTimer =
+      backendProvider === 'selfhosted'
+        ? window.setInterval(() => {
+            if (document.visibilityState === 'visible') {
+              void refreshData(true);
+            }
+          }, 25000)
+        : undefined;
+
     return () => {
       if (unsubscribe) unsubscribe();
+      if (pollTimer !== undefined) window.clearInterval(pollTimer);
       document.removeEventListener('visibilitychange', handleVisibleOrOnline);
       window.removeEventListener('online', handleVisibleOrOnline);
     };
-  }, [canAccessData, refreshData, repo, syncMode]);
+  }, [backendProvider, canAccessData, refreshData, repo, syncMode]);
 
   const updateWeight = useCallback(
     async (weightKg: number, logDate: string = todayString(), notes = '') => {
@@ -514,17 +569,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const signInWithEmail = useCallback(
     async (email: string, password: string) => {
-      if (!supabase) throw new Error('尚未配置 Supabase 环境变量');
+      if (backendProvider === 'selfhosted') {
+        const loggedIn = await selfHostedLogin(email, password);
+        setUser(loggedIn);
+        showToast('登录成功，正在同步阿里云端数据');
+        return;
+      }
+      if (!supabase) throw new Error('尚未配置云端服务器或 Supabase 环境变量');
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) throw new Error(formatAuthError(error));
       showToast('登录成功，正在同步云端数据');
     },
-    [showToast]
+    [backendProvider, showToast]
   );
 
   const signUpWithEmail = useCallback(
     async (email: string, password: string) => {
-      if (!supabase) throw new Error('尚未配置 Supabase 环境变量');
+      if (backendProvider === 'selfhosted') {
+        const created = await selfHostedRegister(email, password);
+        setUser(created);
+        showToast('注册成功，已为你初始化个人云端空间');
+        return;
+      }
+      if (!supabase) throw new Error('尚未配置云端服务器或 Supabase 环境变量');
       const { data, error } = await supabase.auth.signUp({ email, password });
       if (error) throw new Error(formatAuthError(error));
       if (data.session) {
@@ -533,15 +600,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         showToast('注册成功！请先前往邮箱点击验证链接后再登录', 'info');
       }
     },
-    [showToast]
+    [backendProvider, showToast]
   );
 
   const signOut = useCallback(async () => {
     setLocalGuestMode(false);
+    if (backendProvider === 'selfhosted') {
+      selfHostedSignOut();
+      setUser(null);
+      showToast('已退出账号，请重新登录', 'info');
+      return;
+    }
     if (!supabase) return;
     await supabase.auth.signOut();
     showToast('已退出账号，请重新登录', 'info');
-  }, [showToast]);
+  }, [backendProvider, showToast]);
 
   const activeFormula = useMemo(() => {
     return (
@@ -565,6 +638,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const value: AppContextValue = {
     ...snapshot,
     authReady,
+    backendProvider,
+    isCloudBackendConfigured,
     localGuestMode,
     loading,
     syncing,

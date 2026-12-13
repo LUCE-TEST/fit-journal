@@ -10,7 +10,6 @@ import {
   RefreshCw,
   Upload,
 } from 'lucide-react';
-import { isSupabaseConfigured } from '../services/supabaseClient';
 import { useApp } from '../store/AppContext';
 import { Modal } from './Modal';
 
@@ -24,6 +23,8 @@ export const AuthSyncModal: React.FC<AuthSyncModalProps> = ({
   onClose,
 }) => {
   const {
+    backendProvider,
+    isCloudBackendConfigured,
     syncMode,
     syncing,
     lastSyncedAt,
@@ -121,7 +122,11 @@ export const AuthSyncModal: React.FC<AuthSyncModalProps> = ({
             )}
             <div className="min-w-0">
               <div className="text-sm font-medium text-[#2D2823]">
-                {syncMode === 'cloud' ? '云端账号同步中' : '本机体验模式'}
+                {syncMode === 'cloud'
+                  ? backendProvider === 'selfhosted'
+                    ? '阿里云私有云端同步中'
+                    : 'Supabase 云端实时同步中'
+                  : '本机体验模式'}
               </div>
               <div className="truncate text-xs text-[#7A7066]">
                 {syncMode === 'cloud' && user
@@ -196,7 +201,7 @@ export const AuthSyncModal: React.FC<AuthSyncModalProps> = ({
               </div>
             )}
           </div>
-        ) : !isSupabaseConfigured ? (
+        ) : !isCloudBackendConfigured ? (
           <div className="rounded-2xl border border-[#E8E0D5] bg-[#F3EDE4]/70 p-4 text-xs leading-relaxed text-[#2D2823]">
             <p className="font-semibold text-[#2D2823]">
               如何开启「多端账号统一 + 安卓 4G/5G 流量访问」：

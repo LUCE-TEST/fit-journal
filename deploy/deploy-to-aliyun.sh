@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SERVER_IP="${1:-60.205.57.113}"
+SERVER_USER="${2:-root}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+ARCHIVE="/tmp/fit-journal-release.tar.gz"
+
+echo "==> [1/4] 本地构建前端静态产物 (dist/)..."
+cd "${PROJECT_DIR}"
+npm run build
+
+echo "==> [2/4] 打包后端、前端与部署脚本..."
+rm -f "${ARCHIVE}"
+COPYFILE_DISABLE=1 tar -czf "${ARCHIVE}" dist server deploy/setup-server.sh
+
+echo "==> [3/4] 上传安装包到阿里云 ${SERVER_USER}@${SERVER_IP}（按提示输入服务器密码）..."
+scp -o StrictHostKeyChecking=accept-new "${ARCHIVE}" "${SERVER_USER}@${SERVER_IP}:/tmp/fit-journal-release.tar.gz"
+
+echo "==> [4/4] 在服务器解压并启动服务（按提示输入服务器密码）..."
+ssh -o StrictHostKeyChecking=accept-new "${SERVER_USER}@${SERVER_IP}" bash -s <<'REMOTE'
+set -euo pipefail
+mkdir -p /opt/fit-journal
+tar -xzf /tmp/fit-journal-release.tar.gz -C /opt/fit-journal
+rm -f /tmp/fit-journal-release.tar.gz
+bash /opt/fit-journal/deploy/setup-server.sh
+REMOTE
+
+rm -f "${ARCHIVE}"
+echo ""
+echo "=========================================================="
+echo "🎉 部署完成！请确保阿里云安全组已放行 TCP 80 端口。"
+echo "Mac / iPhone / 安卓（含 4G/5G 流量）均可直接访问："
+echo "  👉 http://${SERVER_IP}"
+echo "=========================================================="

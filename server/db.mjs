@@ -1,0 +1,439 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+const DEFAULT_FORMULAS = [
+  {
+    name: '标准减脂（均衡）',
+    description: '适合稳步减脂期：中等碳水 + 高蛋白 + 适中脂肪',
+    mode: 'multiplier',
+    carbsExpr: 'weight * 2.0',
+    proteinExpr: 'weight * 1.8',
+    fatExpr: 'weight * 0.7',
+    isPreset: true,
+  },
+  {
+    name: '低碳燃脂日',
+    description: '适合控糖/低活动量日：降低碳水，提高蛋白质饱腹感',
+    mode: 'multiplier',
+    carbsExpr: 'weight * 1.2',
+    proteinExpr: 'weight * 2.0',
+    fatExpr: 'weight * 0.8',
+    isPreset: true,
+  },
+  {
+    name: '高碳恢复日',
+    description: '适合大运动量或碳循环高碳日，补充肌糖原',
+    mode: 'multiplier',
+    carbsExpr: 'weight * 3.5',
+    proteinExpr: 'weight * 1.6',
+    fatExpr: 'weight * 0.6',
+    isPreset: true,
+  },
+  {
+    name: '日常维持',
+    description: '适合体重达标后的日常均衡保持',
+    mode: 'multiplier',
+    carbsExpr: 'weight * 3.0',
+    proteinExpr: 'weight * 1.6',
+    fatExpr: 'weight * 0.9',
+    isPreset: true,
+  },
+];
+
+const DEFAULT_FOODS = [
+  {
+    name: '水煮鸡胸肉',
+    brand: '常见生鲜',
+    basisType: 'per_100g',
+    servingSizeG: 100,
+    caloriesKcal: 133,
+    carbsG: 2.5,
+    proteinG: 24.6,
+    fatG: 2.8,
+    source: 'manual',
+  },
+  {
+    name: '即食纯燕麦片',
+    brand: '谷物主食',
+    basisType: 'per_100g',
+    servingSizeG: 100,
+    caloriesKcal: 367,
+    carbsG: 61.6,
+    proteinG: 13.7,
+    fatG: 6.7,
+    source: 'manual',
+  },
+  {
+    name: '全麦切片吐司',
+    brand: '烘焙',
+    basisType: 'per_100g',
+    servingSizeG: 100,
+    caloriesKcal: 246,
+    carbsG: 43.2,
+    proteinG: 9.8,
+    fatG: 3.2,
+    source: 'manual',
+  },
+  {
+    name: '无糖希腊酸奶',
+    brand: '乳制品',
+    basisType: 'per_100g',
+    servingSizeG: 100,
+    caloriesKcal: 86,
+    carbsG: 4.5,
+    proteinG: 9.2,
+    fatG: 3.4,
+    source: 'manual',
+  },
+  {
+    name: '水煮全蛋',
+    brand: '常见食材',
+    basisType: 'per_serving',
+    servingSizeG: 50,
+    caloriesKcal: 72,
+    carbsG: 0.6,
+    proteinG: 6.3,
+    fatG: 4.8,
+    source: 'manual',
+  },
+  {
+    name: '熟白米饭',
+    brand: '日常主食',
+    basisType: 'per_100g',
+    servingSizeG: 100,
+    caloriesKcal: 116,
+    carbsG: 25.6,
+    proteinG: 2.6,
+    fatG: 0.3,
+    source: 'manual',
+  },
+  {
+    name: '原味混合坚果',
+    brand: '健康油脂',
+    basisType: 'per_100g',
+    servingSizeG: 100,
+    caloriesKcal: 594,
+    carbsG: 15.0,
+    proteinG: 21.0,
+    fatG: 50.0,
+    source: 'manual',
+  },
+  {
+    name: '特级初榨橄榄油',
+    brand: '烹饪油脂',
+    basisType: 'per_100g',
+    servingSizeG: 100,
+    caloriesKcal: 884,
+    carbsG: 0,
+    proteinG: 0,
+    fatG: 100.0,
+    source: 'manual',
+  },
+];
+
+function localTodayDate() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function openDatabase(dataDir) {
+  fs.mkdirSync(dataDir, { recursive: true });
+  const dbPath = path.join(dataDir, 'fitjournal.db');
+  const db = new DatabaseSync(dbPath);
+  db.exec('PRAGMA journal_mode = WAL;');
+  db.exec('PRAGMA foreign_keys = ON;');
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      email TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS profiles (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      current_weight_kg REAL NOT NULL DEFAULT 65.0,
+      target_weight_kg REAL NOT NULL DEFAULT 60.0,
+      active_formula_id TEXT,
+      daily_stair_goal_min INTEGER NOT NULL DEFAULT 30,
+      planned_food_ids TEXT NOT NULL DEFAULT '[]',
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS diet_formulas (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      mode TEXT NOT NULL DEFAULT 'multiplier',
+      carbs_expr TEXT NOT NULL,
+      protein_expr TEXT NOT NULL,
+      fat_expr TEXT NOT NULL,
+      is_preset INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_formulas_user ON diet_formulas(user_id);
+
+    CREATE TABLE IF NOT EXISTS foods (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      brand TEXT NOT NULL DEFAULT '',
+      basis_type TEXT NOT NULL DEFAULT 'per_100g',
+      serving_size_g REAL,
+      calories_kcal REAL NOT NULL DEFAULT 0,
+      carbs_g REAL NOT NULL DEFAULT 0,
+      protein_g REAL NOT NULL DEFAULT 0,
+      fat_g REAL NOT NULL DEFAULT 0,
+      source TEXT NOT NULL DEFAULT 'manual',
+      raw_ocr_text TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_foods_user ON foods(user_id);
+
+    CREATE TABLE IF NOT EXISTS meal_logs (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      log_date TEXT NOT NULL,
+      meal_type TEXT NOT NULL,
+      food_id TEXT REFERENCES foods(id) ON DELETE SET NULL,
+      food_name_snapshot TEXT NOT NULL,
+      amount_g REAL NOT NULL DEFAULT 100,
+      servings REAL,
+      calories_kcal REAL NOT NULL DEFAULT 0,
+      carbs_g REAL NOT NULL DEFAULT 0,
+      protein_g REAL NOT NULL DEFAULT 0,
+      fat_g REAL NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_meals_user_date ON meal_logs(user_id, log_date);
+
+    CREATE TABLE IF NOT EXISTS workout_logs (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      log_date TEXT NOT NULL,
+      exercise_type TEXT NOT NULL DEFAULT 'stair_climbing',
+      duration_seconds INTEGER NOT NULL,
+      started_at TEXT,
+      ended_at TEXT,
+      estimated_kcal REAL NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_workouts_user_date ON workout_logs(user_id, log_date);
+
+    CREATE TABLE IF NOT EXISTS weight_logs (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      log_date TEXT NOT NULL,
+      weight_kg REAL NOT NULL,
+      notes TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      UNIQUE(user_id, log_date)
+    );
+    CREATE INDEX IF NOT EXISTS idx_weights_user_date ON weight_logs(user_id, log_date);
+  `);
+
+  return db;
+}
+
+export function seedUserDefaults(db, userId) {
+  const now = new Date().toISOString();
+  const insertFormula = db.prepare(`
+    INSERT INTO diet_formulas (id, user_id, name, description, mode, carbs_expr, protein_expr, fat_expr, is_preset, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  let firstFormulaId = null;
+  for (const f of DEFAULT_FORMULAS) {
+    const id = crypto.randomUUID();
+    if (!firstFormulaId) firstFormulaId = id;
+    insertFormula.run(
+      id,
+      userId,
+      f.name,
+      f.description,
+      f.mode,
+      f.carbsExpr,
+      f.proteinExpr,
+      f.fatExpr,
+      f.isPreset ? 1 : 0,
+      now
+    );
+  }
+
+  const insertFood = db.prepare(`
+    INSERT INTO foods (id, user_id, name, brand, basis_type, serving_size_g, calories_kcal, carbs_g, protein_g, fat_g, source, raw_ocr_text, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  for (const food of DEFAULT_FOODS) {
+    insertFood.run(
+      crypto.randomUUID(),
+      userId,
+      food.name,
+      food.brand,
+      food.basisType,
+      food.servingSizeG,
+      food.caloriesKcal,
+      food.carbsG,
+      food.proteinG,
+      food.fatG,
+      food.source,
+      null,
+      now
+    );
+  }
+
+  db.prepare(`
+    INSERT INTO profiles (user_id, current_weight_kg, target_weight_kg, active_formula_id, daily_stair_goal_min, planned_food_ids, updated_at)
+    VALUES (?, 65, 60, ?, 30, '[]', ?)
+  `).run(userId, firstFormulaId, now);
+
+  db.prepare(`
+    INSERT INTO weight_logs (id, user_id, log_date, weight_kg, notes, created_at)
+    VALUES (?, ?, ?, 65, '初始基准体重', ?)
+  `).run(crypto.randomUUID(), userId, localTodayDate(), now);
+}
+
+export function mapProfile(row) {
+  let planned = [];
+  try {
+    const parsed = JSON.parse(row.planned_food_ids || '[]');
+    if (Array.isArray(parsed)) {
+      planned = parsed.filter((x) => typeof x === 'string');
+    }
+  } catch {
+    planned = [];
+  }
+  return {
+    id: row.user_id,
+    currentWeightKg: Number(row.current_weight_kg),
+    targetWeightKg: Number(row.target_weight_kg),
+    activeFormulaId: row.active_formula_id ?? null,
+    dailyStairGoalMin: Number(row.daily_stair_goal_min ?? 30),
+    plannedFoodIds: planned,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function mapFormula(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description ?? '',
+    mode: row.mode,
+    carbsExpr: row.carbs_expr,
+    proteinExpr: row.protein_expr,
+    fatExpr: row.fat_expr,
+    isPreset: Boolean(row.is_preset),
+    createdAt: row.created_at,
+  };
+}
+
+export function mapFood(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    brand: row.brand ?? '',
+    basisType: row.basis_type,
+    servingSizeG: row.serving_size_g !== null ? Number(row.serving_size_g) : null,
+    caloriesKcal: Number(row.calories_kcal),
+    carbsG: Number(row.carbs_g),
+    proteinG: Number(row.protein_g),
+    fatG: Number(row.fat_g),
+    source: row.source,
+    rawOcrText: row.raw_ocr_text ?? null,
+    createdAt: row.created_at,
+  };
+}
+
+export function mapMeal(row) {
+  return {
+    id: row.id,
+    logDate: row.log_date,
+    mealType: row.meal_type,
+    foodId: row.food_id ?? null,
+    foodNameSnapshot: row.food_name_snapshot,
+    amountG: Number(row.amount_g),
+    servings: row.servings !== null ? Number(row.servings) : null,
+    caloriesKcal: Number(row.calories_kcal),
+    carbsG: Number(row.carbs_g),
+    proteinG: Number(row.protein_g),
+    fatG: Number(row.fat_g),
+    createdAt: row.created_at,
+  };
+}
+
+export function mapWorkout(row) {
+  return {
+    id: row.id,
+    logDate: row.log_date,
+    exerciseType: row.exercise_type,
+    durationSeconds: Number(row.duration_seconds),
+    startedAt: row.started_at ?? null,
+    endedAt: row.ended_at ?? null,
+    estimatedKcal: Number(row.estimated_kcal),
+    createdAt: row.created_at,
+  };
+}
+
+export function mapWeight(row) {
+  return {
+    id: row.id,
+    logDate: row.log_date,
+    weightKg: Number(row.weight_kg),
+    notes: row.notes ?? '',
+    createdAt: row.created_at,
+  };
+}
+
+export function getSnapshot(db, userId) {
+  let profileRow = db
+    .prepare('SELECT * FROM profiles WHERE user_id = ?')
+    .get(userId);
+  if (!profileRow) {
+    seedUserDefaults(db, userId);
+    profileRow = db
+      .prepare('SELECT * FROM profiles WHERE user_id = ?')
+      .get(userId);
+  }
+
+  const formulas = db
+    .prepare('SELECT * FROM diet_formulas WHERE user_id = ? ORDER BY created_at DESC')
+    .all(userId)
+    .map(mapFormula);
+
+  const foods = db
+    .prepare('SELECT * FROM foods WHERE user_id = ? ORDER BY created_at DESC')
+    .all(userId)
+    .map(mapFood);
+
+  const mealLogs = db
+    .prepare('SELECT * FROM meal_logs WHERE user_id = ? ORDER BY created_at DESC')
+    .all(userId)
+    .map(mapMeal);
+
+  const workoutLogs = db
+    .prepare('SELECT * FROM workout_logs WHERE user_id = ? ORDER BY created_at DESC')
+    .all(userId)
+    .map(mapWorkout);
+
+  const weightLogs = db
+    .prepare('SELECT * FROM weight_logs WHERE user_id = ? ORDER BY log_date ASC')
+    .all(userId)
+    .map(mapWeight);
+
+  return {
+    profile: mapProfile(profileRow),
+    formulas,
+    foods,
+    mealLogs,
+    workoutLogs,
+    weightLogs,
+  };
+}
