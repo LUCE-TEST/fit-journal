@@ -1,10 +1,13 @@
 import React, { useRef, useState } from 'react';
 import {
+  ArrowLeft,
   CheckCircle2,
   Cloud,
+  CloudUpload,
   Download,
   HardDrive,
   LogOut,
+  RefreshCw,
   Upload,
 } from 'lucide-react';
 import { isSupabaseConfigured } from '../services/supabaseClient';
@@ -22,7 +25,13 @@ export const AuthSyncModal: React.FC<AuthSyncModalProps> = ({
 }) => {
   const {
     syncMode,
+    syncing,
+    lastSyncedAt,
+    hasLocalDraftData,
     user,
+    syncNow,
+    migrateLocalDataToCloud,
+    exitLocalGuestMode,
     signInWithEmail,
     signUpWithEmail,
     signOut,
@@ -82,62 +91,132 @@ export const AuthSyncModal: React.FC<AuthSyncModalProps> = ({
     }
   };
 
+  const lastSyncedLabel = lastSyncedAt
+    ? new Date(lastSyncedAt).toLocaleTimeString('zh-CN', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      })
+    : '刚刚';
+
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title="多端同步与数据备份"
-      subtitle="支持 Mac、iPhone 与 Android 之间实时云同步"
+      title="账号同步与多端设置"
+      subtitle="同一账号下，Mac / iPhone / 安卓（含 4G/5G 流量）访问同一份数据"
     >
       <div className="space-y-5">
         {/* 当前模式指示 */}
-        <div className="flex items-center justify-between rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0] p-4">
-          <div className="flex items-center gap-3">
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0] p-4">
+          <div className="flex min-w-0 items-center gap-3">
             {syncMode === 'cloud' ? (
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#5C7C5E]/15 text-[#5C7C5E]">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#5C7C5E]/15 text-[#5C7C5E]">
                 <Cloud className="h-5 w-5" />
               </div>
             ) : (
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#C98A3E]/15 text-[#C98A3E]">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#C98A3E]/15 text-[#C98A3E]">
                 <HardDrive className="h-5 w-5" />
               </div>
             )}
-            <div>
+            <div className="min-w-0">
               <div className="text-sm font-medium text-[#2D2823]">
-                {syncMode === 'cloud' ? 'Supabase 云端实时同步中' : '当前为本地模式'}
+                {syncMode === 'cloud' ? '云端账号同步中' : '本机体验模式'}
               </div>
-              <div className="text-xs text-[#7A7066]">
+              <div className="truncate text-xs text-[#7A7066]">
                 {syncMode === 'cloud' && user
-                  ? `已登录账号：${user.email}`
-                  : '数据暂存于本机浏览器，不影响完整使用'}
+                  ? `${user.email} · 最近同步 ${lastSyncedLabel}`
+                  : '仅保存于当前浏览器，未跨设备同步'}
               </div>
             </div>
           </div>
-          {syncMode === 'cloud' && (
+
+          {syncMode === 'cloud' ? (
             <button
               type="button"
-              onClick={() => void signOut()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E8E0D5] bg-white px-3 py-1.5 text-xs font-medium text-[#7A7066] hover:text-[#2D2823]"
+              onClick={() => {
+                onClose();
+                void signOut();
+              }}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[#E8E0D5] bg-white px-3 py-1.5 text-xs font-medium text-[#7A7066] hover:text-[#2D2823]"
             >
               <LogOut className="h-3.5 w-3.5" />
-              退出
+              退出账号
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                exitLocalGuestMode();
+              }}
+              className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#E8E0D5] bg-white px-3 py-1.5 text-xs font-medium text-[#2D2823] hover:bg-[#F3EDE4]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              登录页
             </button>
           )}
         </div>
 
-        {/* Supabase 登录/配置区 */}
-        {!isSupabaseConfigured ? (
+        {/* 云端状态 / 迁移 / 配置指引 */}
+        {syncMode === 'cloud' ? (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-3 rounded-2xl bg-[#5C7C5E]/10 px-4 py-3 text-xs text-[#3F5D41]">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-[#5C7C5E]" />
+                <span>在任意设备登录此账号，都会看到完全一致的数据。</span>
+              </div>
+              <button
+                type="button"
+                disabled={syncing}
+                onClick={() => void syncNow()}
+                className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#5C7C5E] ring-1 ring-[#5C7C5E]/25 hover:bg-[#F8F5F0]"
+              >
+                <RefreshCw
+                  className={`h-3 w-3 ${syncing ? 'animate-spin' : ''}`}
+                />
+                立即同步
+              </button>
+            </div>
+
+            {hasLocalDraftData && (
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#C98A3E]/30 bg-[#C98A3E]/10 p-3.5 text-xs">
+                <div className="text-[#7D531E]">
+                  检测到本机浏览器曾保存过体验数据，可一键合并到当前云端账号。
+                </div>
+                <button
+                  type="button"
+                  disabled={syncing}
+                  onClick={() => void migrateLocalDataToCloud()}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#C98A3E] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#B47A33] disabled:opacity-60"
+                >
+                  <CloudUpload className="h-3.5 w-3.5" />
+                  上传合并
+                </button>
+              </div>
+            )}
+          </div>
+        ) : !isSupabaseConfigured ? (
           <div className="rounded-2xl border border-[#E8E0D5] bg-[#F3EDE4]/70 p-4 text-xs leading-relaxed text-[#2D2823]">
             <p className="font-semibold text-[#2D2823]">
-              如何开启 Mac / iPhone / Android 云端实时同步：
+              如何开启「多端账号统一 + 安卓 4G/5G 流量访问」：
             </p>
             <ol className="mt-2 list-decimal space-y-1.5 pl-4 text-[#7A7066]">
-              <li>在 Supabase 创建一个免费项目，在 SQL Editor 运行仓库内的 `supabase/schema.sql`。</li>
-              <li>复制项目根目录 `.env.example` 为 `.env.local`。</li>
-              <li>填入 `VITE_SUPABASE_URL` 与 `VITE_SUPABASE_ANON_KEY` 后重启应用，即可在此登录同步。</li>
+              <li>
+                在 Supabase 建免费项目，运行{' '}
+                <code className="rounded bg-white px-1">supabase/schema.sql</code>
+                ，将 URL 与 Anon Key 填入{' '}
+                <code className="rounded bg-white px-1">.env.local</code>。
+              </li>
+              <li>
+                将代码推送到 GitHub 后，在 Vercel / Cloudflare Pages 导入项目并填入同一组环境变量部署。
+              </li>
+              <li>
+                使用生成的公网 <code className="rounded bg-white px-1">https://</code> 网址，手机连 4G/5G 流量登录同一账号即可随时同步。
+              </li>
             </ol>
           </div>
-        ) : syncMode === 'local' ? (
+        ) : (
           <form onSubmit={handleAuthSubmit} className="space-y-3.5">
             <div className="flex gap-2 rounded-xl bg-[#F3EDE4] p-1">
               <button
@@ -207,17 +286,12 @@ export const AuthSyncModal: React.FC<AuthSyncModalProps> = ({
               {busy ? '处理中...' : mode === 'signin' ? '登录并同步' : '注册账号'}
             </button>
           </form>
-        ) : (
-          <div className="flex items-center gap-2 rounded-2xl bg-[#5C7C5E]/10 px-4 py-3 text-xs text-[#5C7C5E]">
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
-            <span>你的饮食、食物库、爬楼梯和体重记录会在所有已登录设备上实时保持一致。</span>
-          </div>
         )}
 
         {/* JSON 备份工具 */}
         <div className="border-t border-[#E8E0D5] pt-4">
           <div className="mb-2.5 text-xs font-medium text-[#7A7066]">
-            本地 JSON 备份与迁移
+            JSON 备份与导入迁移
           </div>
           <div className="grid grid-cols-2 gap-2.5">
             <button

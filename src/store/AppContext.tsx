@@ -39,7 +39,12 @@ interface ToastMessage {
 }
 
 interface AppContextValue extends AppDataSnapshot {
+  authReady: boolean;
+  localGuestMode: boolean;
   loading: boolean;
+  syncing: boolean;
+  lastSyncedAt: string | null;
+  hasLocalDraftData: boolean;
   syncMode: 'cloud' | 'local';
   user: User | null;
   activeTab: ActiveTab;
@@ -48,7 +53,11 @@ interface AppContextValue extends AppDataSnapshot {
   todayMacroTargets: MacroTargets;
   toast: ToastMessage | null;
   showToast: (text: string, tone?: ToastMessage['tone']) => void;
-  refreshData: () => Promise<void>;
+  refreshData: (silent?: boolean) => Promise<void>;
+  syncNow: () => Promise<void>;
+  enterLocalGuestMode: () => void;
+  exitLocalGuestMode: () => void;
+  migrateLocalDataToCloud: () => Promise<void>;
   updateWeight: (weightKg: number, logDate?: string, notes?: string) => Promise<void>;
   updateTargetWeight: (targetWeightKg: number) => Promise<void>;
   setActiveFormula: (formulaId: string) => Promise<void>;
@@ -80,12 +89,39 @@ interface AppContextValue extends AppDataSnapshot {
 
 const AppContext = createContext<AppContextValue | null>(null);
 
+function formatAuthError(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (msg.includes('Invalid login credentials')) {
+    return '邮箱或密码不正确，请检查后重试';
+  }
+  if (msg.includes('Email not confirmed')) {
+    return '该邮箱尚未完成验证，请先前往邮箱点击确认链接';
+  }
+  if (msg.includes('User already registered')) {
+    return '该邮箱已注册，请直接切换到「账号登录」';
+  }
+  if (msg.includes('Password should be at least')) {
+    return '密码长度至少需要 6 位';
+  }
+  return msg || '账号操作失败，请稍后重试';
+}
+
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(!isSupabaseConfigured);
-  const [loading, setLoading] = useState(true);
+  const [localGuestMode, setLocalGuestMode] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [hasLocalDraftData, setHasLocalDraftData] = useState(() => {
+    try {
+      return localStorage.getItem('fitjournal_local_v1') !== null;
+    } catch {
+      return false;
+    }
+  });
   const [activeTab, setActiveTab] = useState<ActiveTab>('diet');
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
@@ -141,34 +177,70 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     return new LocalRepository();
   }, [user]);
 
-  const refreshData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await repo.loadAll();
-      setSnapshot(data);
-    } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : '数据加载失败，请稍后重试',
-        'error'
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [repo, showToast]);
+  const canAccessData = Boolean(
+    authReady && (user !== null || (!isSupabaseConfigured && localGuestMode))
+  );
+
+  const refreshData = useCallback(
+    async (silent = false) => {
+      if (!canAccessData) return;
+      if (!silent) setLoading(true);
+      setSyncing(true);
+      try {
+        const data = await repo.loadAll();
+        setSnapshot(data);
+        setLastSyncedAt(new Date().toISOString());
+      } catch (err) {
+        if (!silent) {
+          showToast(
+            err instanceof Error ? err.message : '数据加载失败，请稍后重试',
+            'error'
+          );
+        }
+      } finally {
+        if (!silent) setLoading(false);
+        setSyncing(false);
+      }
+    },
+    [canAccessData, repo, showToast]
+  );
 
   useEffect(() => {
-    if (!authReady) return;
-    void refreshData();
-  }, [authReady, refreshData]);
+    if (!canAccessData) return;
+    void refreshData(false);
+  }, [canAccessData, refreshData]);
 
-  // 云端 Realtime 自动同步
+  // 云端 Realtime 自动同步 + 切回前台/重连网络时静默拉取最新数据（适配手机流量切换）
   useEffect(() => {
-    if (!authReady || !repo.subscribeChanges) return;
-    const unsubscribe = repo.subscribeChanges(() => {
-      void repo.loadAll().then(setSnapshot).catch(() => undefined);
-    });
-    return unsubscribe;
-  }, [authReady, repo]);
+    if (!canAccessData || syncMode !== 'cloud') return;
+
+    const unsubscribe = repo.subscribeChanges
+      ? repo.subscribeChanges(() => {
+          void repo
+            .loadAll()
+            .then((data) => {
+              setSnapshot(data);
+              setLastSyncedAt(new Date().toISOString());
+            })
+            .catch(() => undefined);
+        })
+      : undefined;
+
+    const handleVisibleOrOnline = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshData(true);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibleOrOnline);
+    window.addEventListener('online', handleVisibleOrOnline);
+
+    return () => {
+      if (unsubscribe) unsubscribe();
+      document.removeEventListener('visibilitychange', handleVisibleOrOnline);
+      window.removeEventListener('online', handleVisibleOrOnline);
+    };
+  }, [canAccessData, refreshData, repo, syncMode]);
 
   const updateWeight = useCallback(
     async (weightKg: number, logDate: string = todayString(), notes = '') => {
@@ -408,11 +480,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     [refreshData, repo, showToast]
   );
 
+  const syncNow = useCallback(async () => {
+    await refreshData(true);
+    showToast('已同步最新云端数据');
+  }, [refreshData, showToast]);
+
+  const enterLocalGuestMode = useCallback(() => {
+    setLocalGuestMode(true);
+    setHasLocalDraftData(true);
+  }, []);
+
+  const exitLocalGuestMode = useCallback(() => {
+    setLocalGuestMode(false);
+  }, []);
+
+  const migrateLocalDataToCloud = useCallback(async () => {
+    if (syncMode !== 'cloud' || !user) return;
+    const localRepo = new LocalRepository();
+    const localData = await localRepo.loadAll();
+    setSyncing(true);
+    try {
+      await repo.importBackup({
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        ...localData,
+      });
+      await refreshData(true);
+      showToast('已将本机旧数据合并上传到当前云端账号');
+    } finally {
+      setSyncing(false);
+    }
+  }, [refreshData, repo, showToast, syncMode, user]);
+
   const signInWithEmail = useCallback(
     async (email: string, password: string) => {
       if (!supabase) throw new Error('尚未配置 Supabase 环境变量');
       const { error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) throw error;
+      if (error) throw new Error(formatAuthError(error));
       showToast('登录成功，正在同步云端数据');
     },
     [showToast]
@@ -421,17 +525,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const signUpWithEmail = useCallback(
     async (email: string, password: string) => {
       if (!supabase) throw new Error('尚未配置 Supabase 环境变量');
-      const { error } = await supabase.auth.signUp({ email, password });
-      if (error) throw error;
-      showToast('注册成功！若开启了邮箱验证请查收邮件', 'info');
+      const { data, error } = await supabase.auth.signUp({ email, password });
+      if (error) throw new Error(formatAuthError(error));
+      if (data.session) {
+        showToast('注册成功，已自动登录并初始化云端数据');
+      } else {
+        showToast('注册成功！请先前往邮箱点击验证链接后再登录', 'info');
+      }
     },
     [showToast]
   );
 
   const signOut = useCallback(async () => {
+    setLocalGuestMode(false);
     if (!supabase) return;
     await supabase.auth.signOut();
-    showToast('已退出云端账号，切换回本地模式', 'info');
+    showToast('已退出账号，请重新登录', 'info');
   }, [showToast]);
 
   const activeFormula = useMemo(() => {
@@ -455,7 +564,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const value: AppContextValue = {
     ...snapshot,
+    authReady,
+    localGuestMode,
     loading,
+    syncing,
+    lastSyncedAt,
+    hasLocalDraftData,
     syncMode,
     user,
     activeTab,
@@ -465,6 +579,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     toast,
     showToast,
     refreshData,
+    syncNow,
+    enterLocalGuestMode,
+    exitLocalGuestMode,
+    migrateLocalDataToCloud,
     updateWeight,
     updateTargetWeight,
     setActiveFormula,

@@ -32,15 +32,25 @@ npm run test     # 运行公式解析、OCR 解析、归因分析单元测试
 npm run build    # TypeScript 类型检查 + PWA 生产构建
 ```
 
-## 开启 Mac / iPhone / Android 云端实时同步（Supabase）
+## 让安卓手机连 4G/5G 流量访问 & 多端账号同步
 
-1. 登录 [Supabase](https://supabase.com) 新建项目，在 **SQL Editor** 中执行 [`supabase/schema.sql`](supabase/schema.sql)。
-2. 复制 `.env.example` 为 `.env.local` 并填入：
-   ```env
-   VITE_SUPABASE_URL=你的项目URL
-   VITE_SUPABASE_ANON_KEY=你的AnonKey
+`localhost` 和 `192.168.x.x` 只能在同一个 Wi-Fi 下访问。若要在外出时使用 **安卓手机 4G/5G 流量** 与 Mac/iPhone 访问同一份数据，请按以下 3 步部署：
+
+1. **配置云端数据库（Supabase）**
+   - 登录 [Supabase](https://supabase.com) 创建免费项目，在 **SQL Editor** 执行 [`supabase/schema.sql`](supabase/schema.sql)。
+   - 在 **Authentication → Providers → Email** 中可按需关闭 `Confirm email`（注册后即可直接登录，无需等邮件验证）。
+   - 在 **Project Settings → API** 复制 `Project URL` 和 `anon public` key；本地调试可填入 `.env.local`（参考 `.env.example`）。
+
+2. **推送代码到 GitHub**
+   ```bash
+   git push -u origin main
    ```
-3. 重启服务后点击右上角/左下角「同步设置」即可邮箱注册登录，三端数据自动实时同步。
+
+3. **部署到公网 HTTPS（Vercel 或 Cloudflare Pages）**
+   - 登录 [Vercel](https://vercel.com)（或 Cloudflare Pages）导入你的私有 GitHub 仓库 `fit-journal`；
+   - 在 **Environment Variables** 填入 `VITE_SUPABASE_URL` 和 `VITE_SUPABASE_ANON_KEY`；
+   - 点击 **Deploy** 后即可得到一个永久 `https://` 网址（项目已包含 [`vercel.json`](vercel.json) 与 [`public/_redirects`](public/_redirects) 路由配置）。
+   - 用安卓手机（连 4G/5G 流量或任意 Wi-Fi）和 Mac 打开该网址，**登录同一个邮箱账号**，即可实时共享全部饮食、食物库、爬楼梯和体重数据，并可安装为桌面独立 App。
 
 ## 打包原生 Android APK / iOS App（Capacitor）
 

@@ -5,6 +5,7 @@ import {
   Cloud,
   Footprints,
   HardDrive,
+  RefreshCw,
   ScanBarcode,
   Utensils,
 } from 'lucide-react';
@@ -24,7 +25,16 @@ const NAV_ITEMS: Array<{
 ];
 
 export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { activeTab, setActiveTab, syncMode, profile, toast } = useApp();
+  const {
+    activeTab,
+    setActiveTab,
+    syncMode,
+    syncing,
+    syncNow,
+    user,
+    profile,
+    toast,
+  } = useApp();
   const [syncModalOpen, setSyncModalOpen] = useState(false);
 
   return (
@@ -89,21 +99,41 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setSyncModalOpen(true)}
-            className="flex w-full items-center justify-between rounded-2xl border border-[#E8E0D5] bg-[#FFFFFF] px-3.5 py-2.5 text-xs font-medium text-[#2D2823] transition hover:bg-[#FAF7F2]"
-          >
-            <span className="inline-flex items-center gap-2">
-              {syncMode === 'cloud' ? (
-                <Cloud className="h-4 w-4 text-[#5C7C5E]" />
-              ) : (
-                <HardDrive className="h-4 w-4 text-[#C98A3E]" />
-              )}
-              {syncMode === 'cloud' ? '云端实时同步' : '本地模式 · 备份'}
-            </span>
-            <span className="text-[11px] text-[#7A7066]">设置</span>
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSyncModalOpen(true)}
+              className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-2xl border border-[#E8E0D5] bg-[#FFFFFF] px-3 py-2.5 text-xs font-medium text-[#2D2823] transition hover:bg-[#FAF7F2]"
+            >
+              <span className="inline-flex min-w-0 items-center gap-2">
+                {syncMode === 'cloud' ? (
+                  <Cloud className="h-4 w-4 shrink-0 text-[#5C7C5E]" />
+                ) : (
+                  <HardDrive className="h-4 w-4 shrink-0 text-[#C98A3E]" />
+                )}
+                <span className="truncate">
+                  {syncMode === 'cloud' && user?.email
+                    ? user.email
+                    : '本机体验模式'}
+                </span>
+              </span>
+              <span className="shrink-0 text-[11px] text-[#7A7066]">账号</span>
+            </button>
+
+            {syncMode === 'cloud' && (
+              <button
+                type="button"
+                onClick={() => void syncNow()}
+                title="立即同步云端数据"
+                aria-label="立即同步云端数据"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#E8E0D5] bg-[#FFFFFF] text-[#5C7C5E] transition hover:bg-[#FAF7F2]"
+              >
+                <RefreshCw
+                  className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`}
+                />
+              </button>
+            )}
+          </div>
         </div>
       </aside>
 
@@ -121,18 +151,36 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setSyncModalOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-full border border-[#E8E0D5] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#2D2823]"
-        >
-          {syncMode === 'cloud' ? (
-            <Cloud className="h-3.5 w-3.5 text-[#5C7C5E]" />
-          ) : (
-            <HardDrive className="h-3.5 w-3.5 text-[#C98A3E]" />
+        <div className="flex items-center gap-1.5">
+          {syncMode === 'cloud' && (
+            <button
+              type="button"
+              onClick={() => void syncNow()}
+              aria-label="立即同步云端数据"
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-[#E8E0D5] bg-[#FFFFFF] text-[#5C7C5E]"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`}
+              />
+            </button>
           )}
-          <span>{syncMode === 'cloud' ? '已同步' : '本地'}</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => setSyncModalOpen(true)}
+            className="inline-flex max-w-40 items-center gap-1.5 rounded-full border border-[#E8E0D5] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#2D2823]"
+          >
+            {syncMode === 'cloud' ? (
+              <Cloud className="h-3.5 w-3.5 shrink-0 text-[#5C7C5E]" />
+            ) : (
+              <HardDrive className="h-3.5 w-3.5 shrink-0 text-[#C98A3E]" />
+            )}
+            <span className="truncate">
+              {syncMode === 'cloud' && user?.email
+                ? user.email.split('@')[0]
+                : '本机体验'}
+            </span>
+          </button>
+        </div>
       </header>
 
       {/* 主内容容器 */}
