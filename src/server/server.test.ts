@@ -5,6 +5,8 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 // @ts-expect-error -- server is plain ESM .mjs tested end-to-end here
 import { createFitJournalServer } from '../../server/index.mjs';
+// @ts-expect-error -- vision parser is plain ESM .mjs
+import { maskApiKey, parseVisionNutritionJson } from '../../server/vision.mjs';
 
 const tempDirs: string[] = [];
 
@@ -196,6 +198,128 @@ describe('Self-Hosted SQLite Backend Integration', () => {
     expect(
       snapAfterRestart.json.foods.some((f: { id: string }) => f.id === foodId)
     ).toBe(true);
+
+    await srv.close();
+  });
+
+  it('parses AI vision JSON output and handles /api/ocr/config + /api/ocr/nutrition safely', async () => {
+    // 1. Unit tests for parseVisionNutritionJson & maskApiKey
+    expect(maskApiKey('sk-1234567890abcdef')).toBe('sk-12****cdef');
+
+    const parsedBakery = parseVisionNutritionJson(`
+      \`\`\`json
+      {
+        "name": "榴莲千层",
+        "brand": "Angelia 安旗",
+        "basisType": "per_100g",
+        "servingSizeG": 100,
+        "energyKj": 1150,
+        "caloriesKcal": null,
+        "carbsG": 24.9,
+        "proteinG": 4.2,
+        "fatG": 16.0
+      }
+      \`\`\`
+    `);
+    expect(parsedBakery.name).toBe('榴莲千层');
+    expect(parsedBakery.brand).toBe('Angelia 安旗');
+    expect(parsedBakery.energyKj).toBe(1150);
+    expect(parsedBakery.caloriesKcal).toBe(Math.round(1150 / 4.184));
+    expect(parsedBakery.proteinG).toBe(4.2);
+    expect(parsedBakery.warnings).toHaveLength(0);
+
+    // 2. Endpoint tests for /api/ocr/config & /api/ocr/nutrition
+    const dataDir = makeTempDir();
+    const srv = await startTestServer(dataDir);
+
+    const regA = await api(srv.baseUrl, '/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'ocr-a@example.com', password: 'secret123' }),
+    });
+    const tokenA = regA.json.token as string;
+
+    const regB = await api(srv.baseUrl, '/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'ocr-b@example.com', password: 'secret123' }),
+    });
+    const tokenB = regB.json.token as string;
+
+    const initCfg = await api(srv.baseUrl, '/api/ocr/config', {}, tokenA);
+    expect(initCfg.status).toBe(200);
+    expect(initCfg.json.configured).toBe(false);
+
+    // Calling /api/ocr/nutrition before configuring returns 400 clearly
+    const uncfgCall = await api(
+      srv.baseUrl,
+      '/api/ocr/nutrition',
+      {
+        method: 'POST',
+        body: JSON.stringify({ imageDataUrl: 'data:image/jpeg;base64,/9j/4AAQ' }),
+      },
+      tokenA
+    );
+    expect(uncfgCall.status).toBe(400);
+
+    // Save config returns masked key only
+    const savedCfg = await api(
+      srv.baseUrl,
+      '/api/ocr/config',
+      {
+        method: 'PUT',
+        body: JSON.stringify({
+          provider: 'dashscope',
+          apiKey: 'sk-test-secret-key-9876',
+        }),
+      },
+      tokenA
+    );
+    expect(savedCfg.status).toBe(200);
+    expect(savedCfg.json.configured).toBe(true);
+    expect(savedCfg.json.keyMask).toBe('sk-te****9876');
+    expect(JSON.stringify(savedCfg.json)).not.toContain('sk-test-secret-key-9876');
+
+    // Update model without re-sending key preserves existing key
+    const updatedCfg = await api(
+      srv.baseUrl,
+      '/api/ocr/config',
+      {
+        method: 'PUT',
+        body: JSON.stringify({
+          provider: 'dashscope',
+          model: 'qwen2.5-vl-72b-instruct',
+        }),
+      },
+      tokenA
+    );
+    expect(updatedCfg.status).toBe(200);
+    expect(updatedCfg.json.model).toBe('qwen2.5-vl-72b-instruct');
+    expect(updatedCfg.json.keyMask).toBe('sk-te****9876');
+
+    // User B stays isolated
+    const cfgB = await api(srv.baseUrl, '/api/ocr/config', {}, tokenB);
+    expect(cfgB.json.configured).toBe(false);
+
+    // Invalid image payload rejected cleanly
+    const badImg = await api(
+      srv.baseUrl,
+      '/api/ocr/nutrition',
+      {
+        method: 'POST',
+        body: JSON.stringify({ imageDataUrl: 'not-a-data-url' }),
+      },
+      tokenA
+    );
+    expect(badImg.status).toBe(400);
+
+    // Clear config
+    const cleared = await api(
+      srv.baseUrl,
+      '/api/ocr/config',
+      { method: 'PUT', body: JSON.stringify({ clear: true }) },
+      tokenA
+    );
+    expect(cleared.status).toBe(200);
+    expect(cleared.json.configured).toBe(false);
 
     await srv.close();
   });

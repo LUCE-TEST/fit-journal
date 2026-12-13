@@ -21,6 +21,11 @@ import {
   openDatabase,
   seedUserDefaults,
 } from './db.mjs';
+import {
+  VISION_PRESETS,
+  maskApiKey,
+  recognizeNutritionWithVision,
+} from './vision.mjs';
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -110,6 +115,46 @@ function serveStaticFile(res, distDir, reqPath) {
   fs.createReadStream(target).pipe(res);
 }
 
+function resolveVisionConfig(db, userId) {
+  const row = db
+    .prepare('SELECT * FROM user_vision_settings WHERE user_id = ?')
+    .get(userId);
+  if (row && row.api_key) {
+    return {
+      configured: true,
+      source: 'user',
+      provider: row.provider,
+      baseUrl: row.base_url,
+      model: row.model,
+      apiKey: row.api_key,
+      keyMask: maskApiKey(row.api_key),
+    };
+  }
+  const envKey = process.env.VISION_API_KEY || '';
+  if (envKey) {
+    const provider = process.env.VISION_PROVIDER || 'dashscope';
+    const preset = VISION_PRESETS[provider] || VISION_PRESETS.dashscope;
+    return {
+      configured: true,
+      source: 'env',
+      provider,
+      baseUrl: process.env.VISION_BASE_URL || preset.baseUrl,
+      model: process.env.VISION_MODEL || preset.model,
+      apiKey: envKey,
+      keyMask: maskApiKey(envKey),
+    };
+  }
+  return {
+    configured: false,
+    source: 'none',
+    provider: 'dashscope',
+    baseUrl: VISION_PRESETS.dashscope.baseUrl,
+    model: VISION_PRESETS.dashscope.model,
+    apiKey: '',
+    keyMask: '',
+  };
+}
+
 export function createFitJournalServer({
   dataDir = path.resolve(process.cwd(), 'data'),
   distDir = path.resolve(process.cwd(), 'dist'),
@@ -155,6 +200,107 @@ export function createFitJournalServer({
     try {
       if (urlPath === '/api/health' && method === 'GET') {
         sendJson(res, 200, { ok: true, mode: 'selfhosted' });
+        return;
+      }
+
+      if (urlPath === '/api/ocr/config' && method === 'GET') {
+        const user = requireAuth(req, res);
+        if (!user) return;
+        const cfg = resolveVisionConfig(db, user.id);
+        sendJson(res, 200, {
+          configured: cfg.configured,
+          source: cfg.source,
+          provider: cfg.provider,
+          baseUrl: cfg.baseUrl,
+          model: cfg.model,
+          keyMask: cfg.keyMask,
+        });
+        return;
+      }
+
+      if (urlPath === '/api/ocr/config' && method === 'PUT') {
+        const user = requireAuth(req, res);
+        if (!user) return;
+        const body = await readJsonBody(req);
+        if (body.clear) {
+          db.prepare('DELETE FROM user_vision_settings WHERE user_id = ?').run(
+            user.id
+          );
+          const cfg = resolveVisionConfig(db, user.id);
+          sendJson(res, 200, {
+            configured: cfg.configured,
+            source: cfg.source,
+            provider: cfg.provider,
+            baseUrl: cfg.baseUrl,
+            model: cfg.model,
+            keyMask: cfg.keyMask,
+          });
+          return;
+        }
+
+        const provider = String(body.provider || 'dashscope');
+        const preset = VISION_PRESETS[provider] || VISION_PRESETS.custom;
+        const baseUrl = String(body.baseUrl || preset.baseUrl || '').trim();
+        const model = String(body.model || preset.model || '').trim();
+        const existing = db
+          .prepare('SELECT api_key FROM user_vision_settings WHERE user_id = ?')
+          .get(user.id);
+        const apiKey = String(body.apiKey || existing?.api_key || '').trim();
+
+        if (!baseUrl || !model || !apiKey) {
+          sendJson(res, 400, {
+            error: '请完整填写接口地址 (Base URL)、模型名称与 API Key',
+          });
+          return;
+        }
+
+        const now = new Date().toISOString();
+        db.prepare(`
+          INSERT INTO user_vision_settings (user_id, provider, base_url, model, api_key, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?)
+          ON CONFLICT(user_id) DO UPDATE SET
+            provider = excluded.provider,
+            base_url = excluded.base_url,
+            model = excluded.model,
+            api_key = excluded.api_key,
+            updated_at = excluded.updated_at
+        `).run(user.id, provider, baseUrl, model, apiKey, now);
+
+        const cfg = resolveVisionConfig(db, user.id);
+        sendJson(res, 200, {
+          configured: cfg.configured,
+          source: cfg.source,
+          provider: cfg.provider,
+          baseUrl: cfg.baseUrl,
+          model: cfg.model,
+          keyMask: cfg.keyMask,
+        });
+        return;
+      }
+
+      if (urlPath === '/api/ocr/nutrition' && method === 'POST') {
+        const user = requireAuth(req, res);
+        if (!user) return;
+        const cfg = resolveVisionConfig(db, user.id);
+        if (!cfg.configured) {
+          sendJson(res, 400, {
+            error: '尚未配置 AI 视觉识图 Key，请先在识别窗填入阿里云百炼或智谱 API Key',
+          });
+          return;
+        }
+        const body = await readJsonBody(req, 8 * 1024 * 1024);
+        const imageDataUrl = String(body.imageDataUrl || '').trim();
+        if (!imageDataUrl.startsWith('data:image/')) {
+          sendJson(res, 400, { error: '请先上传有效的营养成分表图片' });
+          return;
+        }
+        const result = await recognizeNutritionWithVision({
+          imageDataUrl,
+          baseUrl: cfg.baseUrl,
+          apiKey: cfg.apiKey,
+          model: cfg.model,
+        });
+        sendJson(res, 200, result);
         return;
       }
 

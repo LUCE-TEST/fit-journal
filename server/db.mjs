@@ -237,6 +237,15 @@ export function openDatabase(dataDir) {
       UNIQUE(user_id, log_date)
     );
     CREATE INDEX IF NOT EXISTS idx_weights_user_date ON weight_logs(user_id, log_date);
+
+    CREATE TABLE IF NOT EXISTS user_vision_settings (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      provider TEXT NOT NULL,
+      base_url TEXT NOT NULL,
+      model TEXT NOT NULL,
+      api_key TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
   `);
 
   return db;

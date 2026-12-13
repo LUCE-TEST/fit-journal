@@ -20,6 +20,32 @@ export interface SelfHostedUser {
   email: string;
 }
 
+export type VisionProviderId = 'dashscope' | 'zhipu' | 'custom';
+
+export interface VisionConfigStatus {
+  configured: boolean;
+  source: 'user' | 'env' | 'none';
+  provider: VisionProviderId;
+  baseUrl: string;
+  model: string;
+  keyMask: string;
+}
+
+export interface VisionOcrResult {
+  name: string;
+  brand: string;
+  basisType: 'per_100g' | 'per_100ml' | 'per_serving';
+  servingSizeG: number | null;
+  energyKj: number | null;
+  caloriesKcal: number;
+  carbsG: number;
+  proteinG: number;
+  fatG: number;
+  warnings: string[];
+  model: string;
+  rawText: string;
+}
+
 export function getSelfHostedToken(): string | null {
   try {
     return localStorage.getItem(TOKEN_STORAGE_KEY);
@@ -147,6 +173,32 @@ export async function selfHostedGetMe(): Promise<SelfHostedUser | null> {
 
 export function selfHostedSignOut(): void {
   setSelfHostedToken(null);
+}
+
+export async function getVisionConfig(): Promise<VisionConfigStatus> {
+  return apiRequest<VisionConfigStatus>('/api/ocr/config');
+}
+
+export async function saveVisionConfig(payload: {
+  provider?: VisionProviderId;
+  baseUrl?: string;
+  model?: string;
+  apiKey?: string;
+  clear?: boolean;
+}): Promise<VisionConfigStatus> {
+  return apiRequest<VisionConfigStatus>('/api/ocr/config', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function recognizeNutritionViaVision(
+  imageDataUrl: string
+): Promise<VisionOcrResult> {
+  return apiRequest<VisionOcrResult>('/api/ocr/nutrition', {
+    method: 'POST',
+    body: JSON.stringify({ imageDataUrl }),
+  });
 }
 
 export class SelfHostedRepository implements DataRepository {
