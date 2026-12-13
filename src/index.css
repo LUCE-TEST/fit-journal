@@ -1,0 +1,51 @@
+@import "tailwindcss";
+
+@theme {
+  --color-canvas: #F8F5F0;
+  --color-surface: #FFFFFF;
+  --color-surface-warm: #F3EDE4;
+  --color-border-warm: #E8E0D5;
+  --color-ink: #2D2823;
+  --color-ink-muted: #7A7066;
+  --color-sage: #5C7C5E;
+  --color-carbs: #C98A3E;
+  --color-protein: #B85D43;
+  --color-fat: #8C7A6B;
+  --color-heart: #C96852;
+}
+
+:root {
+  color-scheme: light;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+}
+
+body {
+  background-color: #F8F5F0;
+  color: #2D2823;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@keyframes softPulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.95;
+  }
+  50% {
+    transform: scale(1.18);
+    opacity: 0.55;
+  }
+}
+
+.animate-heart-pulse {
+  animation: softPulse 1.6s ease-in-out infinite;
+}
+
+/* 隐藏数字输入框默认上下箭头，保持极简观感 */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type="number"] {
+  -moz-appearance: textfield;
+}

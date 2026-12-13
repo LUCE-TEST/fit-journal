@@ -1,0 +1,14 @@
+node_modules
+dist
+dist-ssr
+*.tsbuildinfo
+*.local
+.env
+.env.local
+.env.*.local
+.DS_Store
+android/app/build
+android/.gradle
+ios/App/Pods
+ios/App/build
+coverage

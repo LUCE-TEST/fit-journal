@@ -1,0 +1,108 @@
+export type FormulaMode = 'multiplier' | 'expression';
+
+export type FoodBasisType = 'per_100g' | 'per_100ml' | 'per_serving';
+
+export type MealType = 'breakfast' | 'lunch' | 'dinner' | 'snack';
+
+export type FoodSource = 'ocr' | 'manual';
+
+export interface UserProfile {
+  id: string;
+  currentWeightKg: number;
+  targetWeightKg: number;
+  activeFormulaId: string | null;
+  dailyStairGoalMin: number;
+  updatedAt: string;
+}
+
+export interface DietFormula {
+  id: string;
+  name: string;
+  description: string;
+  mode: FormulaMode;
+  carbsExpr: string;
+  proteinExpr: string;
+  fatExpr: string;
+  isPreset: boolean;
+  createdAt: string;
+}
+
+export interface MacroTargets {
+  carbsG: number;
+  proteinG: number;
+  fatG: number;
+  caloriesKcal: number;
+}
+
+export interface FoodItem {
+  id: string;
+  name: string;
+  brand: string;
+  basisType: FoodBasisType;
+  servingSizeG: number | null;
+  caloriesKcal: number;
+  carbsG: number;
+  proteinG: number;
+  fatG: number;
+  source: FoodSource;
+  rawOcrText: string | null;
+  createdAt: string;
+}
+
+export interface MealLog {
+  id: string;
+  logDate: string;
+  mealType: MealType;
+  foodId: string | null;
+  foodNameSnapshot: string;
+  amountG: number;
+  servings: number | null;
+  caloriesKcal: number;
+  carbsG: number;
+  proteinG: number;
+  fatG: number;
+  createdAt: string;
+}
+
+export interface WorkoutLog {
+  id: string;
+  logDate: string;
+  exerciseType: 'stair_climbing' | string;
+  durationSeconds: number;
+  startedAt: string | null;
+  endedAt: string | null;
+  estimatedKcal: number;
+  createdAt: string;
+}
+
+export interface WeightLog {
+  id: string;
+  logDate: string;
+  weightKg: number;
+  notes: string;
+  createdAt: string;
+}
+
+export interface ExportBackupData {
+  version: 1;
+  exportedAt: string;
+  profile: UserProfile;
+  formulas: DietFormula[];
+  foods: FoodItem[];
+  mealLogs: MealLog[];
+  workoutLogs: WorkoutLog[];
+  weightLogs: WeightLog[];
+}
+
+export const MEAL_LABELS: Record<MealType, string> = {
+  breakfast: '早餐',
+  lunch: '午餐',
+  dinner: '晚餐',
+  snack: '加餐',
+};
+
+export const BASIS_LABELS: Record<FoodBasisType, string> = {
+  per_100g: '每 100 克 (g)',
+  per_100ml: '每 100 毫升 (mL)',
+  per_serving: '每份',
+};
