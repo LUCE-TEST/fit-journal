@@ -72,7 +72,13 @@ export class LocalRepository implements DataRepository {
         const parsed = JSON.parse(raw) as Partial<AppDataSnapshot>;
         if (parsed && parsed.profile && Array.isArray(parsed.formulas)) {
           return {
-            profile: parsed.profile,
+            profile: {
+              ...createStarterProfile(),
+              ...parsed.profile,
+              plannedFoodIds: Array.isArray(parsed.profile.plannedFoodIds)
+                ? parsed.profile.plannedFoodIds
+                : [],
+            },
             formulas: parsed.formulas,
             foods: parsed.foods ?? createStarterFoods(),
             mealLogs: parsed.mealLogs ?? [],
@@ -191,6 +197,11 @@ export class LocalRepository implements DataRepository {
   async deleteFood(id: string): Promise<void> {
     const store = this.readStore();
     store.foods = store.foods.filter((f) => f.id !== id);
+    if (store.profile.plannedFoodIds?.includes(id)) {
+      store.profile.plannedFoodIds = store.profile.plannedFoodIds.filter(
+        (fid) => fid !== id
+      );
+    }
     this.writeStore(store);
   }
 
@@ -405,6 +416,8 @@ export class SupabaseRepository implements DataRepository {
       dbPatch.active_formula_id = patch.activeFormulaId;
     if (patch.dailyStairGoalMin !== undefined)
       dbPatch.daily_stair_goal_min = patch.dailyStairGoalMin;
+    if (patch.plannedFoodIds !== undefined)
+      dbPatch.planned_food_ids = patch.plannedFoodIds;
 
     const { data, error } = await this.client
       .from('profiles')
@@ -709,6 +722,9 @@ function mapProfileFromDb(row: any): UserProfile {
     targetWeightKg: Number(row.target_weight_kg),
     activeFormulaId: row.active_formula_id ?? null,
     dailyStairGoalMin: Number(row.daily_stair_goal_min ?? 30),
+    plannedFoodIds: Array.isArray(row.planned_food_ids)
+      ? row.planned_food_ids.filter((x: unknown): x is string => typeof x === 'string')
+      : [],
     updatedAt: row.updated_at,
   };
 }

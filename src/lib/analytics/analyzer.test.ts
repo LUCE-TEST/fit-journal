@@ -9,6 +9,7 @@ const baseProfile: UserProfile = {
   targetWeightKg: 62,
   activeFormulaId: 'f1',
   dailyStairGoalMin: 30,
+  plannedFoodIds: [],
   updatedAt: '2026-12-13T00:00:00Z',
 };
 

@@ -23,8 +23,12 @@ create table if not exists public.profiles (
   target_weight_kg numeric(5, 2) not null default 60.0,
   active_formula_id uuid,
   daily_stair_goal_min integer not null default 30,
+  planned_food_ids jsonb not null default '[]'::jsonb,
   updated_at timestamptz not null default now()
 );
+
+-- 如已建表过，可执行此语句补充列：
+alter table public.profiles add column if not exists planned_food_ids jsonb not null default '[]'::jsonb;
 
 drop trigger if exists trg_profiles_updated_at on public.profiles;
 create trigger trg_profiles_updated_at

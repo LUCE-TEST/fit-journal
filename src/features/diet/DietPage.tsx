@@ -18,6 +18,7 @@ import { calculateMacroTargets } from '../../lib/formula/evaluator';
 import { useApp } from '../../store/AppContext';
 import { MEAL_LABELS, type MealType } from '../../types/domain';
 import { AddMealModal } from './AddMealModal';
+import { AutoPlanCard } from './AutoPlanCard';
 import { FormulaModal } from './FormulaModal';
 
 export const DietPage: React.FC = () => {
@@ -339,6 +340,13 @@ export const DietPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* 智能配餐计算（① 碳水优先 → ② 蛋白质 → ③ 脂肪） */}
+      <AutoPlanCard
+        logDate={selectedDate}
+        targets={targets}
+        consumed={consumed}
+      />
 
       {/* 四大餐次记录区 */}
       <div className="grid gap-4 md:grid-cols-2">

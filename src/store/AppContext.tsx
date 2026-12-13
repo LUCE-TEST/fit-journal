@@ -62,6 +62,9 @@ interface AppContextValue extends AppDataSnapshot {
     editId?: string
   ) => Promise<FoodItem>;
   deleteFood: (id: string) => Promise<void>;
+  togglePlannedFood: (foodId: string) => Promise<void>;
+  setPlannedFoods: (foodIds: string[]) => Promise<void>;
+  clearPlannedFoods: () => Promise<void>;
   addMealLog: (input: Omit<MealLog, 'id' | 'createdAt'>) => Promise<MealLog>;
   deleteMealLog: (id: string) => Promise<void>;
   addWorkoutLog: (
@@ -287,14 +290,50 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const deleteFood = useCallback(
     async (id: string) => {
       await repo.deleteFood(id);
+      const nextPlanned = snapshot.profile.plannedFoodIds.filter(
+        (fid) => fid !== id
+      );
+      if (nextPlanned.length !== snapshot.profile.plannedFoodIds.length) {
+        await repo.saveProfile({ plannedFoodIds: nextPlanned }).catch(() => undefined);
+      }
       setSnapshot((prev) => ({
         ...prev,
         foods: prev.foods.filter((f) => f.id !== id),
+        profile: {
+          ...prev.profile,
+          plannedFoodIds: prev.profile.plannedFoodIds.filter((fid) => fid !== id),
+        },
       }));
       showToast('已从食物库移除', 'info');
     },
-    [repo, showToast]
+    [repo, showToast, snapshot.profile.plannedFoodIds]
   );
+
+  const setPlannedFoods = useCallback(
+    async (foodIds: string[]) => {
+      const unique = Array.from(new Set(foodIds));
+      const nextProfile = await repo.saveProfile({ plannedFoodIds: unique });
+      setSnapshot((prev) => ({ ...prev, profile: nextProfile }));
+    },
+    [repo]
+  );
+
+  const togglePlannedFood = useCallback(
+    async (foodId: string) => {
+      const current = snapshot.profile.plannedFoodIds ?? [];
+      const exists = current.includes(foodId);
+      const next = exists
+        ? current.filter((id) => id !== foodId)
+        : [...current, foodId];
+      await setPlannedFoods(next);
+    },
+    [setPlannedFoods, snapshot.profile.plannedFoodIds]
+  );
+
+  const clearPlannedFoods = useCallback(async () => {
+    await setPlannedFoods([]);
+    showToast('已清空今日食材标记', 'info');
+  }, [setPlannedFoods, showToast]);
 
   const addMealLog = useCallback(
     async (input: Omit<MealLog, 'id' | 'createdAt'>): Promise<MealLog> => {
@@ -433,6 +472,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     deleteFormula,
     saveFood,
     deleteFood,
+    togglePlannedFood,
+    setPlannedFoods,
+    clearPlannedFoods,
     addMealLog,
     deleteMealLog,
     addWorkoutLog,

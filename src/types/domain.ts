@@ -12,6 +12,7 @@ export interface UserProfile {
   targetWeightKg: number;
   activeFormulaId: string | null;
   dailyStairGoalMin: number;
+  plannedFoodIds: string[];
   updatedAt: string;
 }
 
