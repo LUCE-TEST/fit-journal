@@ -56,6 +56,7 @@ WorkingDirectory=${APP_DIR}
 Environment=PORT=80
 Environment=DATA_DIR=${DATA_DIR}
 Environment=DIST_DIR=${APP_DIR}/dist
+EnvironmentFile=-${DATA_DIR}/vision.env
 ExecStart=${NODE_BIN} ${APP_DIR}/server/index.mjs
 Restart=always
 RestartSec=3

@@ -2,7 +2,7 @@ export const VISION_PRESETS = {
   dashscope: {
     label: '阿里云百炼 · 通义千问 VL',
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    model: 'qwen-vl-plus',
+    model: 'qwen3-vl-plus',
   },
   zhipu: {
     label: '智谱开放平台 · GLM-4V-Flash（免费）',

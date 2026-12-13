@@ -40,7 +40,7 @@ const PROVIDER_PRESETS: Record<
   dashscope: {
     label: '阿里云百炼 · 通义千问 VL',
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    model: 'qwen-vl-plus',
+    model: 'qwen3-vl-plus',
     hint: '登录阿里云百炼控制台 (bailian.console.aliyun.com) → API-KEY 管理 → 创建密钥（新用户自带免费额度）',
   },
   zhipu: {
