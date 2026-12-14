@@ -6,11 +6,11 @@
 
 ## 一、GitHub 仓库权限与分支保护设置（管理员必配）
 
-仓库所有者（`@1125019169-hue`）邀请新成员加入前，建议在 GitHub 仓库完成以下一次配置：
+仓库维护者（`@1125019169-hue`）在组织仓库 `LUCE-TEST/fit-journal` 中邀请新成员加入前，建议完成以下一次配置：
 
-1. **添加协作者（Collaborators）**：
-   - 打开仓库 **Settings → Collaborators → Add people**。
-   - 输入成员 GitHub 用户名或邮箱发送邀请，推荐授予 **`Write`** 权限（成员可创建功能分支与发起 PR，由管理员或 Code Owner 审核后合入 `main`）。
+1. **添加协作者与团队（Collaborators and teams）**：
+   - 打开仓库 **Settings → Collaborators and teams → Add people / Add teams**。
+   - 输入成员 GitHub 用户名或选择组织 Team，推荐授予 **`Write`** 权限（成员可创建功能分支与发起 PR，由管理员或 Code Owner 审核后合入 `main`）。
 2. **保护 `main` 主分支（Branch Protection Rule）**：
    - 打开 **Settings → Branches → Add branch protection rule**，Branch name pattern 填 `main`，建议勾选：
      - `Require a pull request before merging`（禁止任何人绕过 PR 直接向 `main` 推送代码）
@@ -29,7 +29,7 @@
 要求本机安装 **Node.js >= 22**（项目后端依赖原生 `node:sqlite`）：
 
 ```bash
-git clone https://github.com/1125019169-hue/fit-journal.git
+git clone https://github.com/LUCE-TEST/fit-journal.git
 cd fit-journal
 npm ci
 npm run test && npm run build
