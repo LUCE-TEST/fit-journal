@@ -9,6 +9,7 @@ dist-ssr
 .DS_Store
 android/app/build
 android/.gradle
+release
 ios/App/Pods
 ios/App/build
 coverage

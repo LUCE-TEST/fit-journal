@@ -8,6 +8,7 @@
     "server": "PORT=3001 node server/index.mjs",
     "start": "PORT=3000 node server/index.mjs",
     "build": "tsc -b && vite build",
+    "build:android": "VITE_API_BASE=http://60.205.57.113 npm run build && npx cap sync android",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
