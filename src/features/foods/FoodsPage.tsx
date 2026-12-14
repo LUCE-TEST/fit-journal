@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
+  BookOpen,
   Camera,
   Check,
   Edit3,
@@ -10,6 +11,7 @@ import {
   Trash2,
   UtensilsCrossed,
 } from 'lucide-react';
+import { MASTER_FOOD_CATALOG } from '../../data/masterFoodCatalog';
 import { todayString } from '../../lib/date';
 import { normalizeFoodCategory } from '../../lib/diet/foodCategory';
 import { useApp } from '../../store/AppContext';
@@ -21,16 +23,20 @@ import {
 } from '../../types/domain';
 import { AddMealModal } from '../diet/AddMealModal';
 import { FoodFormModal } from './FoodFormModal';
+import { MasterCatalogView } from './MasterCatalogView';
 import { OcrScannerModal } from './OcrScannerModal';
 
 export const FoodsPage: React.FC = () => {
   const {
     foods,
     profile,
+    foodsView,
+    setFoodsView,
+    openMasterCatalog,
+    openDietPlanner,
     deleteFood,
     togglePlannedFood,
     clearPlannedFoods,
-    setActiveTab,
   } = useApp();
 
   const [search, setSearch] = useState('');
@@ -106,7 +112,7 @@ export const FoodsPage: React.FC = () => {
             食物热量与营养库
           </h1>
           <p className="mt-1 text-xs text-[#7A7066]">
-            拍照 OCR 识别包装袋热量表，自动提取碳水、蛋白质、脂肪供饮食模块调用
+            维护「我的饮食库」（OCR 拍照 / 手动录入），或从「食物热量总库」一键拉取常见食材参与自动配餐
           </p>
         </div>
 
@@ -132,6 +138,60 @@ export const FoodsPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* 顶部双库视图切换：我的饮食库 vs 食物热量总库 */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-[#E8E0D5] bg-white p-2 shadow-2xs">
+        <div className="inline-flex flex-1 flex-wrap gap-1.5 sm:flex-none">
+          <button
+            type="button"
+            onClick={() => setFoodsView('mine')}
+            className={`inline-flex flex-1 items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-medium transition sm:flex-none ${
+              foodsView === 'mine'
+                ? 'bg-[#5C7C5E] text-white shadow-xs'
+                : 'text-[#7A7066] hover:bg-[#F8F5F0] hover:text-[#2D2823]'
+            }`}
+          >
+            <UtensilsCrossed className="h-4 w-4" />
+            我的饮食库 ({foods.length})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setFoodsView('master')}
+            className={`inline-flex flex-1 items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-medium transition sm:flex-none ${
+              foodsView === 'master'
+                ? 'bg-[#5C7C5E] text-white shadow-xs'
+                : 'text-[#7A7066] hover:bg-[#F8F5F0] hover:text-[#2D2823]'
+            }`}
+          >
+            <BookOpen className="h-4 w-4" />
+            食物热量总库 ({MASTER_FOOD_CATALOG.length})
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] ${
+                foodsView === 'master'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-[#C98A3E]/15 text-[#9F6824]'
+              }`}
+            >
+              国标第6版
+            </span>
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => openDietPlanner('smart')}
+          className="inline-flex items-center gap-1 rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0] px-3.5 py-2 text-xs font-medium text-[#2D2823] transition hover:bg-[#F3EDE4]"
+        >
+          返回今日配餐计算
+          <ArrowRight className="h-3.5 w-3.5 text-[#5C7C5E]" />
+        </button>
+      </div>
+
+      {foodsView === 'master' ? (
+        <MasterCatalogView />
+      ) : (
+        <>
 
       {/* 已标记今日食材汇总条 */}
       {plannedFoods.length > 0 && (
@@ -162,7 +222,7 @@ export const FoodsPage: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('diet')}
+              onClick={() => openDietPlanner('marked')}
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#5C7C5E] px-4 py-2 text-xs font-medium text-white transition hover:bg-[#4E6B50]"
             >
               查看自动配餐计算
@@ -230,8 +290,24 @@ export const FoodsPage: React.FC = () => {
             没有找到符合条件的食物
           </p>
           <p className="mt-1 text-xs text-[#7A7066]">
-            试试点击右上角「OCR 扫包装袋」拍摄营养成分表快速建库
+            可以从「食物热量总库」一键拉取常见食材，或点击右上角「OCR 扫包装袋」录入
           </p>
+          <button
+            type="button"
+            onClick={() =>
+              openMasterCatalog(
+                categoryFilter === 'staple' ||
+                  categoryFilter === 'meat_egg' ||
+                  categoryFilter === 'vegetable'
+                  ? categoryFilter
+                  : 'all'
+              )
+            }
+            className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#5C7C5E] px-4 py-2 text-xs font-medium text-white hover:bg-[#4E6B50]"
+          >
+            前往食物热量总库拉取
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
         </div>
       ) : (
         <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
@@ -363,6 +439,8 @@ export const FoodsPage: React.FC = () => {
             );
           })}
         </div>
+      )}
+        </>
       )}
 
       <OcrScannerModal open={ocrOpen} onClose={() => setOcrOpen(false)} />

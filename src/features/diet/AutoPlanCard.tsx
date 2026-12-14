@@ -1,19 +1,23 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
   Check,
   CheckCircle2,
+  Pin,
   Plus,
+  RefreshCw,
   Sparkles,
   Utensils,
 } from 'lucide-react';
 import {
   calculatePriorityMealPlan,
+  selectSmartDailyFoods,
   type PlannedFoodAllocation,
 } from '../../lib/diet/autoPlanner';
 import { useApp } from '../../store/AppContext';
 import {
+  FOOD_CATEGORY_LABELS,
   MEAL_LABELS,
   type MacroTargets,
   type MealType,
@@ -23,6 +27,8 @@ interface AutoPlanCardProps {
   logDate: string;
   targets: MacroTargets;
   consumed: MacroTargets;
+  weightKg: number;
+  weightUpdatedTick?: number;
 }
 
 const STEP_STYLE: Record<
@@ -50,38 +56,66 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
   logDate,
   targets,
   consumed,
+  weightKg,
+  weightUpdatedTick = 0,
 }) => {
   const {
     foods,
     profile,
+    dietPlanSource,
+    setDietPlanSource,
+    setPlannedFoods,
     togglePlannedFood,
     addMealLog,
     setActiveTab,
+    openMasterCatalog,
     showToast,
   } = useApp();
 
   const [planBasis, setPlanBasis] = useState<'total' | 'remaining'>('total');
   const [targetMeal, setTargetMeal] = useState<MealType>('lunch');
   const [applying, setApplying] = useState(false);
+  const [variantIndex, setVariantIndex] = useState(0);
 
   const markedSet = useMemo(
     () => new Set(profile.plannedFoodIds ?? []),
     [profile.plannedFoodIds]
   );
 
-  const selectedFoods = useMemo(
+  const markedFoods = useMemo(
     () => foods.filter((f) => markedSet.has(f.id)),
     [foods, markedSet]
   );
 
+  const smartSelection = useMemo(
+    () => selectSmartDailyFoods(foods, variantIndex),
+    [foods, variantIndex]
+  );
+
+  // 当用户输入或更新当日体重后，若尚未标记食材则自动切换/保持为智能选配
+  useEffect(() => {
+    if (weightUpdatedTick > 0 && markedFoods.length === 0) {
+      setDietPlanSource('smart');
+    }
+  }, [markedFoods.length, setDietPlanSource, weightUpdatedTick]);
+
+  const activeFoods =
+    dietPlanSource === 'smart' ? smartSelection.foods : markedFoods;
+
   const effectiveTargets: MacroTargets = useMemo(() => {
     if (planBasis === 'total') return targets;
-    const carbsG = Math.max(0, Math.round((targets.carbsG - consumed.carbsG) * 10) / 10);
+    const carbsG = Math.max(
+      0,
+      Math.round((targets.carbsG - consumed.carbsG) * 10) / 10
+    );
     const proteinG = Math.max(
       0,
       Math.round((targets.proteinG - consumed.proteinG) * 10) / 10
     );
-    const fatG = Math.max(0, Math.round((targets.fatG - consumed.fatG) * 10) / 10);
+    const fatG = Math.max(
+      0,
+      Math.round((targets.fatG - consumed.fatG) * 10) / 10
+    );
     return {
       carbsG,
       proteinG,
@@ -91,9 +125,15 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
   }, [consumed, planBasis, targets]);
 
   const plan = useMemo(
-    () => calculatePriorityMealPlan(selectedFoods, effectiveTargets),
-    [effectiveTargets, selectedFoods]
+    () => calculatePriorityMealPlan(activeFoods, effectiveTargets),
+    [activeFoods, effectiveTargets]
   );
+
+  const handleLockSmartFoods = async () => {
+    if (smartSelection.foods.length === 0) return;
+    await setPlannedFoods(smartSelection.foods.map((f) => f.id));
+    showToast('已锁定当前智能搭配为「今日要吃」食材');
+  };
 
   const handleLogSingle = async (item: PlannedFoodAllocation) => {
     if (item.amountG <= 0) return;
@@ -141,20 +181,47 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
 
   return (
     <section className="rounded-3xl border border-[#E8E0D5] bg-white p-5 shadow-2xs sm:p-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      {/* 标题与切换控制栏 */}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Sparkles className="h-4 w-4 text-[#5C7C5E]" />
             <h2 className="text-base font-semibold text-[#2D2823]">
-              智能配餐计算（① 主食类满足碳水 → ② 肉蛋类填充 → ③ 蔬菜类填充）
+              智能配餐计算（① 主食吃够碳水 → ② 肉蛋类填充 → ③ 蔬菜类补充）
             </h2>
           </div>
           <p className="mt-1 text-xs text-[#7A7066]">
-            优先用主食精准凑齐碳水目标，再扣除主食自带蛋白与脂肪后用肉蛋类和蔬菜类填充
+            当前按 <span className="font-semibold text-[#2D2823]">{weightKg} kg</span> 体重目标，从「我的饮食库」优先用主食满足碳水后，再用肉蛋类和蔬菜类补充
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* 食材来源切换：智能选配 vs 仅用已标记 */}
+          <div className="inline-flex rounded-xl bg-[#F3EDE4] p-1">
+            <button
+              type="button"
+              onClick={() => setDietPlanSource('smart')}
+              className={`rounded-lg px-3 py-1 text-xs font-medium transition ${
+                dietPlanSource === 'smart'
+                  ? 'bg-white text-[#2D2823] shadow-2xs'
+                  : 'text-[#7A7066]'
+              }`}
+            >
+              ✨ 按体重智能选配
+            </button>
+            <button
+              type="button"
+              onClick={() => setDietPlanSource('marked')}
+              className={`rounded-lg px-3 py-1 text-xs font-medium transition ${
+                dietPlanSource === 'marked'
+                  ? 'bg-white text-[#2D2823] shadow-2xs'
+                  : 'text-[#7A7066]'
+              }`}
+            >
+              ✓ 仅用已标记 ({markedFoods.length})
+            </button>
+          </div>
+
           <div className="inline-flex rounded-xl bg-[#F3EDE4] p-1">
             <button
               type="button"
@@ -186,18 +253,94 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
             className="inline-flex items-center gap-1 rounded-xl border border-[#E8E0D5] bg-[#F8F5F0] px-3 py-1.5 text-xs font-medium text-[#2D2823] hover:bg-[#F3EDE4]"
           >
             <Utensils className="h-3.5 w-3.5 text-[#5C7C5E]" />
-            {selectedFoods.length > 0
-              ? `调整食材 (${selectedFoods.length})`
-              : '去食物库标记'}
+            管理我的饮食库
           </button>
         </div>
       </div>
 
-      {selectedFoods.length === 0 ? (
-        <div className="mt-4 rounded-2xl border border-dashed border-[#D8CEC0] bg-[#F8F5F0]/75 p-4">
-          <p className="text-xs font-medium text-[#2D2823]">
-            尚未标记今天要吃的食材，可以直接点选下方快捷食材或前往食物库按分类挑选：
+      {/* 智能选配操作条 */}
+      {dietPlanSource === 'smart' && foods.length > 0 && (
+        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#5C7C5E]/25 bg-[#F4F8F4] px-3.5 py-2.5">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-[#3F5D41]">
+            <span className="font-medium">
+              已按 {weightKg} kg 目标从「我的饮食库」智能搭配 {smartSelection.foods.length} 项食材
+            </span>
+            {weightUpdatedTick > 0 && (
+              <span className="rounded-full bg-[#5C7C5E] px-2 py-0.5 text-[10px] font-medium text-white">
+                体重已更新并重算
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={!smartSelection.hasAlternatives}
+              onClick={() => setVariantIndex((v) => v + 1)}
+              className="inline-flex items-center gap-1 rounded-xl border border-[#D4DFD4] bg-white px-3 py-1.5 text-xs font-medium text-[#2D2823] transition hover:border-[#5C7C5E] hover:text-[#5C7C5E] disabled:opacity-45"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              换一套搭配
+            </button>
+
+            <button
+              type="button"
+              disabled={smartSelection.foods.length === 0}
+              onClick={() => void handleLockSmartFoods()}
+              className="inline-flex items-center gap-1 rounded-xl bg-[#5C7C5E]/12 px-3 py-1.5 text-xs font-medium text-[#3F5D41] transition hover:bg-[#5C7C5E]/20 disabled:opacity-45"
+            >
+              <Pin className="h-3.5 w-3.5" />
+              锁定为今日食材
+            </button>
+
+            {smartSelection.missingCategories.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => openMasterCatalog(cat)}
+                className="inline-flex items-center gap-1 rounded-xl bg-[#C98A3E] px-3 py-1.5 text-xs font-medium text-white transition hover:bg-[#B27732]"
+              >
+                去总库拉取{FOOD_CATEGORY_LABELS[cat]}
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 「我的饮食库」为空 或 「仅用已标记」且无标记食材时的引导 */}
+      {foods.length === 0 ? (
+        <div className="mt-4 rounded-2xl border border-dashed border-[#D8CEC0] bg-[#F8F5F0]/75 p-5 text-center">
+          <p className="text-sm font-medium text-[#2D2823]">
+            「我的饮食库」中还没有食材
           </p>
+          <p className="mt-1 text-xs text-[#7A7066]">
+            可以从「食物热量总库」直接勾选常见主食、肉蛋、蔬菜一键拉取到你的饮食库
+          </p>
+          <button
+            type="button"
+            onClick={() => openMasterCatalog('all')}
+            className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#5C7C5E] px-4 py-2 text-xs font-medium text-white hover:bg-[#4E6B50]"
+          >
+            打开食物热量总库
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ) : dietPlanSource === 'marked' && markedFoods.length === 0 ? (
+        <div className="mt-4 rounded-2xl border border-dashed border-[#D8CEC0] bg-[#F8F5F0]/75 p-4">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-xs font-medium text-[#2D2823]">
+              你尚未在「我的饮食库」标记「今日要吃」的食材，可以直接点选下方快捷食材或切换回智能选配：
+            </p>
+            <button
+              type="button"
+              onClick={() => setDietPlanSource('smart')}
+              className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#5C7C5E] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#4E6B50]"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              切回按体重智能选配
+            </button>
+          </div>
           <div className="mt-3 flex flex-wrap gap-2">
             {foods.slice(0, 9).map((food) => (
               <button
@@ -213,15 +356,28 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('foods')}
-              className="inline-flex items-center gap-1 rounded-full bg-[#5C7C5E] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#4E6B50]"
+              className="inline-flex items-center gap-1 rounded-full border border-[#5C7C5E]/40 bg-white px-3.5 py-1.5 text-xs font-medium text-[#5C7C5E] hover:bg-[#F4F8F4]"
             >
-              打开食物热量库
+              打开我的饮食库
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
       ) : (
         <div className="mt-4 space-y-4">
+          {/* 若智能选配跳过了数值异常的食物，温和提示 */}
+          {dietPlanSource === 'smart' &&
+            smartSelection.skippedAbnormal.length > 0 && (
+              <div className="flex items-start gap-2 rounded-2xl border border-[#C98A3E]/30 bg-[#C98A3E]/8 px-3.5 py-2.5 text-xs text-[#7D531E]">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>
+                  智能选配已自动跳过每 100g 营养素异常的「
+                  {smartSelection.skippedAbnormal.map((f) => f.name).join('、')}
+                  」，建议在「我的饮食库」核对或从热量总库重新拉取标准值。
+                </span>
+              </div>
+            )}
+
           {/* 严格按 ① 主食类 -> ② 肉蛋类 -> ③ 蔬菜类 展示 */}
           <div className="grid gap-3 lg:grid-cols-3">
             {plan.steps.map((step) => {
@@ -230,7 +386,7 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
                 step.status === 'met'
                   ? '已匹配'
                   : step.status === 'missing_food'
-                    ? '未选食材'
+                    ? '待补充食材'
                     : step.status === 'under'
                       ? '待补足'
                       : '略偏高';
@@ -262,9 +418,19 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
 
                   <div className="mt-3 flex-1 space-y-2">
                     {step.allocations.length === 0 ? (
-                      <p className="text-xs text-[#7A7066]">
-                        未标记此分类食材
-                      </p>
+                      <div className="space-y-2 rounded-xl border border-dashed border-[#D8CEC0] bg-white/60 p-3 text-center">
+                        <p className="text-xs text-[#7A7066]">
+                          当前方案中暂无「{FOOD_CATEGORY_LABELS[step.category]}」食材
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => openMasterCatalog(step.category)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#5C7C5E]/12 px-2.5 py-1 text-[11px] font-medium text-[#3F5D41] hover:bg-[#5C7C5E]/20"
+                        >
+                          去热量总库拉取{FOOD_CATEGORY_LABELS[step.category]}
+                          <ArrowRight className="h-3 w-3" />
+                        </button>
+                      </div>
                     ) : (
                       step.allocations.map((item) => (
                         <div

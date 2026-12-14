@@ -33,6 +33,7 @@ import { isSupabaseConfigured, supabase } from '../services/supabaseClient';
 import type {
   DietFormula,
   ExportBackupData,
+  FoodCategory,
   FoodItem,
   MacroTargets,
   MealLog,
@@ -40,6 +41,8 @@ import type {
 } from '../types/domain';
 
 export type ActiveTab = 'diet' | 'foods' | 'workout' | 'analytics';
+export type FoodsViewMode = 'mine' | 'master';
+export type DietPlanSourceMode = 'smart' | 'marked';
 
 export type BackendProvider = 'selfhosted' | 'supabase' | 'local';
 export type AuthUser = User | SelfHostedUser;
@@ -63,6 +66,14 @@ interface AppContextValue extends AppDataSnapshot {
   user: AuthUser | null;
   activeTab: ActiveTab;
   setActiveTab: (tab: ActiveTab) => void;
+  foodsView: FoodsViewMode;
+  setFoodsView: (view: FoodsViewMode) => void;
+  foodsCatalogCategory: 'all' | FoodCategory;
+  setFoodsCatalogCategory: (cat: 'all' | FoodCategory) => void;
+  dietPlanSource: DietPlanSourceMode;
+  setDietPlanSource: (source: DietPlanSourceMode) => void;
+  openMasterCatalog: (category?: 'all' | FoodCategory) => void;
+  openDietPlanner: (source?: DietPlanSourceMode) => void;
   activeFormula: DietFormula | null;
   todayMacroTargets: MacroTargets;
   toast: ToastMessage | null;
@@ -84,6 +95,9 @@ interface AppContextValue extends AppDataSnapshot {
     input: Omit<FoodItem, 'id' | 'createdAt'>,
     editId?: string
   ) => Promise<FoodItem>;
+  pullFoodsFromCatalog: (
+    items: Omit<FoodItem, 'id' | 'createdAt'>[]
+  ) => Promise<number>;
   deleteFood: (id: string) => Promise<void>;
   togglePlannedFood: (foodId: string) => Promise<void>;
   setPlannedFoods: (foodIds: string[]) => Promise<void>;
@@ -140,7 +154,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   });
   const [activeTab, setActiveTab] = useState<ActiveTab>('diet');
+  const [foodsView, setFoodsView] = useState<FoodsViewMode>('mine');
+  const [foodsCatalogCategory, setFoodsCatalogCategory] = useState<
+    'all' | FoodCategory
+  >('all');
+  const [dietPlanSource, setDietPlanSource] =
+    useState<DietPlanSourceMode>('smart');
   const [toast, setToast] = useState<ToastMessage | null>(null);
+
+  const openMasterCatalog = useCallback(
+    (category: 'all' | FoodCategory = 'all') => {
+      setFoodsCatalogCategory(category);
+      setFoodsView('master');
+      setActiveTab('foods');
+    },
+    []
+  );
+
+  const openDietPlanner = useCallback((source?: DietPlanSourceMode) => {
+    if (source) {
+      setDietPlanSource(source);
+    }
+    setActiveTab('diet');
+  }, []);
 
   const [snapshot, setSnapshot] = useState<AppDataSnapshot>(() => ({
     profile: createStarterProfile(),
@@ -414,6 +450,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     [repo, showToast]
   );
 
+  const pullFoodsFromCatalog = useCallback(
+    async (items: Omit<FoodItem, 'id' | 'createdAt'>[]): Promise<number> => {
+      const existingNames = new Set(
+        snapshot.foods.map((f) => f.name.trim().toLowerCase())
+      );
+      const uniqueNew: Omit<FoodItem, 'id' | 'createdAt'>[] = [];
+
+      for (const item of items) {
+        const key = item.name.trim().toLowerCase();
+        if (!key || existingNames.has(key)) continue;
+        existingNames.add(key);
+        uniqueNew.push(item);
+      }
+
+      if (uniqueNew.length === 0) {
+        showToast('所选食物均已在「我的饮食库」中', 'info');
+        return 0;
+      }
+
+      const createdList: FoodItem[] = [];
+      for (const input of uniqueNew) {
+        const created = await repo.createFood(input);
+        createdList.push(created);
+      }
+
+      setSnapshot((prev) => ({
+        ...prev,
+        foods: [...[...createdList].reverse(), ...prev.foods],
+      }));
+      showToast(`已从总库拉取 ${createdList.length} 种食物到「我的饮食库」`);
+      return createdList.length;
+    },
+    [repo, showToast, snapshot.foods]
+  );
+
   const deleteFood = useCallback(
     async (id: string) => {
       await repo.deleteFood(id);
@@ -649,6 +720,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     user,
     activeTab,
     setActiveTab,
+    foodsView,
+    setFoodsView,
+    foodsCatalogCategory,
+    setFoodsCatalogCategory,
+    dietPlanSource,
+    setDietPlanSource,
+    openMasterCatalog,
+    openDietPlanner,
     activeFormula,
     todayMacroTargets,
     toast,
@@ -664,6 +743,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     saveFormula,
     deleteFormula,
     saveFood,
+    pullFoodsFromCatalog,
     deleteFood,
     togglePlannedFood,
     setPlannedFoods,

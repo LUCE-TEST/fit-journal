@@ -34,6 +34,117 @@ export interface AutoDietPlanResult {
   notices: string[];
 }
 
+export interface SmartFoodSelectionResult {
+  foods: FoodItem[];
+  skippedAbnormal: FoodItem[];
+  missingCategories: FoodCategory[];
+  hasAlternatives: boolean;
+}
+
+export function isAbnormalPer100Food(food: FoodItem): boolean {
+  return (
+    (food.basisType === 'per_100g' || food.basisType === 'per_100ml') &&
+    food.carbsG + food.proteinG + food.fatG > 105
+  );
+}
+
+/**
+ * 从「我的饮食库」按类别自动智能搭配一套今日食材：
+ * ① 主食类 1 项（优先凑够碳水）
+ * ② 肉蛋类 1 项高蛋白 + 1 项蛋脂类（若都有则各选 1 项，否则选可用项）
+ * ③ 蔬菜类 1~2 项
+ * 会自动跳过每 100g 营养素之和 > 105g 的异常记录，除非该分类没有其他干净食材。
+ */
+export function selectSmartDailyFoods(
+  myFoods: FoodItem[],
+  variantIndex = 0
+): SmartFoodSelectionResult {
+  const staples: FoodItem[] = [];
+  const meatEggs: FoodItem[] = [];
+  const vegetables: FoodItem[] = [];
+
+  for (const food of myFoods) {
+    const cat = normalizeFoodCategory(food.category, food);
+    if (cat === 'staple') staples.push(food);
+    else if (cat === 'meat_egg') meatEggs.push(food);
+    else vegetables.push(food);
+  }
+
+  const skippedAbnormal: FoodItem[] = [];
+  const filterClean = (items: FoodItem[]): FoodItem[] => {
+    const clean = items.filter((f) => !isAbnormalPer100Food(f));
+    const abnormal = items.filter((f) => isAbnormalPer100Food(f));
+    if (clean.length > 0) {
+      skippedAbnormal.push(...abnormal);
+      return clean;
+    }
+    return items;
+  };
+
+  const stapleCandidates = filterClean(staples).filter((f) => f.carbsG > 0.05);
+  const meatEggCandidates = filterClean(meatEggs);
+  const vegCandidates = filterClean(vegetables);
+
+  const idx = Math.max(0, Math.floor(variantIndex));
+  const selected: FoodItem[] = [];
+
+  if (stapleCandidates.length > 0) {
+    selected.push(stapleCandidates[idx % stapleCandidates.length]);
+  }
+
+  const leanProteins = meatEggCandidates.filter(
+    (f) => f.proteinG * 4 >= f.fatG * 9 && f.proteinG > 0.05
+  );
+  const fattyOrEggs = meatEggCandidates.filter(
+    (f) => f.fatG * 9 > f.proteinG * 4 && f.fatG > 0.05
+  );
+
+  let selectedMeatCount = 0;
+  if (leanProteins.length > 0 && fattyOrEggs.length > 0) {
+    selected.push(leanProteins[idx % leanProteins.length]);
+    selected.push(fattyOrEggs[idx % fattyOrEggs.length]);
+    selectedMeatCount = 2;
+  } else if (leanProteins.length > 0) {
+    selected.push(leanProteins[idx % leanProteins.length]);
+    selectedMeatCount = 1;
+  } else if (fattyOrEggs.length > 0) {
+    selected.push(fattyOrEggs[idx % fattyOrEggs.length]);
+    selectedMeatCount = 1;
+  }
+
+  let selectedVegCount = 0;
+  if (vegCandidates.length === 1) {
+    selected.push(vegCandidates[0]);
+    selectedVegCount = 1;
+  } else if (vegCandidates.length >= 2) {
+    const first = vegCandidates[idx % vegCandidates.length];
+    const second = vegCandidates[(idx + 1) % vegCandidates.length];
+    selected.push(first);
+    if (second.id !== first.id) {
+      selected.push(second);
+    }
+    selectedVegCount = 2;
+  }
+
+  const missingCategories: FoodCategory[] = [];
+  if (stapleCandidates.length === 0) missingCategories.push('staple');
+  if (selectedMeatCount === 0) missingCategories.push('meat_egg');
+  if (selectedVegCount === 0) missingCategories.push('vegetable');
+
+  const hasAlternatives =
+    stapleCandidates.length > 1 ||
+    leanProteins.length > 1 ||
+    fattyOrEggs.length > 1 ||
+    vegCandidates.length > 2;
+
+  return {
+    foods: selected,
+    skippedAbnormal,
+    missingCategories,
+    hasAlternatives,
+  };
+}
+
 function round1(n: number): number {
   return Math.round(n * 10) / 10;
 }

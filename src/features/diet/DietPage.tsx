@@ -42,6 +42,7 @@ export const DietPage: React.FC = () => {
   const [weightDraft, setWeightDraft] = useState(
     String(profile.currentWeightKg)
   );
+  const [weightUpdatedTick, setWeightUpdatedTick] = useState(0);
 
   // 当天或基准体重
   const weightForDate = useMemo(() => {
@@ -82,6 +83,7 @@ export const DietPage: React.FC = () => {
     const num = Number(weightDraft);
     if (!Number.isFinite(num) || num < 25 || num > 300) return;
     await updateWeight(Math.round(num * 10) / 10, selectedDate);
+    setWeightUpdatedTick((t) => t + 1);
     setEditingWeight(false);
   };
 
@@ -341,11 +343,13 @@ export const DietPage: React.FC = () => {
         </div>
       </div>
 
-      {/* 智能配餐计算（① 碳水优先 → ② 蛋白质 → ③ 脂肪） */}
+      {/* 智能配餐计算（① 主食吃够碳水 → ② 肉蛋类填充 → ③ 蔬菜类补充） */}
       <AutoPlanCard
         logDate={selectedDate}
         targets={targets}
         consumed={consumed}
+        weightKg={weightForDate}
+        weightUpdatedTick={weightUpdatedTick}
       />
 
       {/* 四大餐次记录区 */}
