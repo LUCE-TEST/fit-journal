@@ -12,6 +12,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { Modal } from '../../components/Modal';
+import { inferFoodCategory } from '../../lib/diet/foodCategory';
 import {
   preprocessNutritionImage,
   readFileAsDataUrl,
@@ -26,7 +27,11 @@ import {
   type VisionProviderId,
 } from '../../services/selfHostedClient';
 import { useApp } from '../../store/AppContext';
-import type { FoodBasisType } from '../../types/domain';
+import {
+  FOOD_CATEGORY_LABELS,
+  type FoodBasisType,
+  type FoodCategory,
+} from '../../types/domain';
 
 interface OcrScannerModalProps {
   open: boolean;
@@ -91,6 +96,7 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
   // 表单字段
   const [name, setName] = useState('');
   const [brand, setBrand] = useState('');
+  const [category, setCategory] = useState<FoodCategory>('staple');
   const [basisType, setBasisType] = useState<FoodBasisType>('per_100g');
   const [servingSizeG, setServingSizeG] = useState('100');
   const [carbsG, setCarbsG] = useState('');
@@ -126,6 +132,7 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
       setWarnings([]);
       setName('');
       setBrand('');
+      setCategory('staple');
       setBasisType('per_100g');
       setServingSizeG('100');
       setCarbsG('');
@@ -250,6 +257,16 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
         setProgressPct(100);
         if (res.name) setName(res.name);
         if (res.brand) setBrand(res.brand);
+        setCategory(
+          res.category ??
+            inferFoodCategory({
+              name: res.name || '',
+              carbsG: res.carbsG,
+              proteinG: res.proteinG,
+              fatG: res.fatG,
+              caloriesKcal: res.caloriesKcal,
+            })
+        );
         setBasisType(res.basisType);
         setServingSizeG(String(res.servingSizeG ?? 100));
         setCarbsG(String(res.carbsG));
@@ -289,6 +306,15 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
       setRawOcrText(text);
       const parsed = parseNutritionLabel(text);
       setBasisType(parsed.basisType);
+      setCategory(
+        inferFoodCategory({
+          name,
+          carbsG: parsed.carbsG,
+          proteinG: parsed.proteinG,
+          fatG: parsed.fatG,
+          caloriesKcal: parsed.caloriesKcal,
+        })
+      );
       setServingSizeG(String(parsed.servingSizeG ?? 100));
       setCarbsG(String(parsed.carbsG));
       setProteinG(String(parsed.proteinG));
@@ -331,6 +357,7 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
       await saveFood({
         name: name.trim(),
         brand: brand.trim(),
+        category,
         basisType,
         servingSizeG:
           basisType === 'per_serving'
@@ -654,6 +681,29 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#7A7066]">
+                食物分类
+              </label>
+              <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[#F3EDE4] p-1">
+                {(['staple', 'meat_egg', 'vegetable'] as FoodCategory[]).map(
+                  (cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setCategory(cat)}
+                      className={`rounded-lg py-1.5 text-xs font-medium transition ${
+                        category === cat
+                          ? 'bg-white text-[#2D2823] shadow-2xs'
+                          : 'text-[#7A7066]'
+                      }`}
+                    >
+                      {FOOD_CATEGORY_LABELS[cat]}
+                    </button>
+                  )
+                )}
+              </div>
+            </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-[#7A7066]">
                 识别基准

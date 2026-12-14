@@ -46,6 +46,7 @@ const DEFAULT_FOODS = [
   {
     name: '水煮鸡胸肉',
     brand: '常见生鲜',
+    category: 'meat_egg',
     basisType: 'per_100g',
     servingSizeG: 100,
     caloriesKcal: 133,
@@ -57,6 +58,7 @@ const DEFAULT_FOODS = [
   {
     name: '即食纯燕麦片',
     brand: '谷物主食',
+    category: 'staple',
     basisType: 'per_100g',
     servingSizeG: 100,
     caloriesKcal: 367,
@@ -68,6 +70,7 @@ const DEFAULT_FOODS = [
   {
     name: '全麦切片吐司',
     brand: '烘焙',
+    category: 'staple',
     basisType: 'per_100g',
     servingSizeG: 100,
     caloriesKcal: 246,
@@ -79,6 +82,7 @@ const DEFAULT_FOODS = [
   {
     name: '无糖希腊酸奶',
     brand: '乳制品',
+    category: 'meat_egg',
     basisType: 'per_100g',
     servingSizeG: 100,
     caloriesKcal: 86,
@@ -90,6 +94,7 @@ const DEFAULT_FOODS = [
   {
     name: '水煮全蛋',
     brand: '常见食材',
+    category: 'meat_egg',
     basisType: 'per_serving',
     servingSizeG: 50,
     caloriesKcal: 72,
@@ -101,6 +106,7 @@ const DEFAULT_FOODS = [
   {
     name: '熟白米饭',
     brand: '日常主食',
+    category: 'staple',
     basisType: 'per_100g',
     servingSizeG: 100,
     caloriesKcal: 116,
@@ -112,6 +118,7 @@ const DEFAULT_FOODS = [
   {
     name: '原味混合坚果',
     brand: '健康油脂',
+    category: 'meat_egg',
     basisType: 'per_100g',
     servingSizeG: 100,
     caloriesKcal: 594,
@@ -123,6 +130,7 @@ const DEFAULT_FOODS = [
   {
     name: '特级初榨橄榄油',
     brand: '烹饪油脂',
+    category: 'meat_egg',
     basisType: 'per_100g',
     servingSizeG: 100,
     caloriesKcal: 884,
@@ -131,7 +139,62 @@ const DEFAULT_FOODS = [
     fatG: 100.0,
     source: 'manual',
   },
+  {
+    name: '水煮西兰花',
+    brand: '常见蔬菜',
+    category: 'vegetable',
+    basisType: 'per_100g',
+    servingSizeG: 100,
+    caloriesKcal: 34,
+    carbsG: 4.3,
+    proteinG: 2.8,
+    fatG: 0.4,
+    source: 'manual',
+  },
+  {
+    name: '新鲜生菜',
+    brand: '常见蔬菜',
+    category: 'vegetable',
+    basisType: 'per_100g',
+    servingSizeG: 100,
+    caloriesKcal: 15,
+    carbsG: 2.2,
+    proteinG: 1.4,
+    fatG: 0.2,
+    source: 'manual',
+  },
+  {
+    name: '圣女果（小番茄）',
+    brand: '常见蔬菜',
+    category: 'vegetable',
+    basisType: 'per_100g',
+    servingSizeG: 100,
+    caloriesKcal: 22,
+    carbsG: 4.6,
+    proteinG: 0.9,
+    fatG: 0.2,
+    source: 'manual',
+  },
 ];
+
+const VEGETABLE_RE =
+  /西兰花|生菜|油麦菜|菠菜|黄瓜|番茄|西红柿|圣女果|青菜|小白菜|大白菜|娃娃菜|芹菜|冬瓜|芦笋|蘑菇|金针菇|菌|蔬菜|沙拉菜|羽衣甘蓝|秋葵|豆芽|甘蓝|胡萝卜|茄子|苦瓜|丝瓜|菜心|空心菜|茼蒿/;
+
+export function inferFoodCategoryServer(food) {
+  if (VEGETABLE_RE.test(String(food.name || ''))) return 'vegetable';
+  const cCal = Math.max(0, Number(food.carbsG ?? food.carbs_g ?? 0)) * 4;
+  const pCal = Math.max(0, Number(food.proteinG ?? food.protein_g ?? 0)) * 4;
+  const fCal = Math.max(0, Number(food.fatG ?? food.fat_g ?? 0)) * 9;
+  if (cCal >= pCal && cCal >= fCal) return 'staple';
+  return 'meat_egg';
+}
+
+export function normalizeFoodCategoryServer(raw, fallback) {
+  if (raw === 'staple' || raw === 'meat_egg' || raw === 'vegetable') {
+    return raw;
+  }
+  return fallback ? inferFoodCategoryServer(fallback) : 'staple';
+}
 
 function localTodayDate() {
   const d = new Date();
@@ -185,6 +248,7 @@ export function openDatabase(dataDir) {
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       name TEXT NOT NULL,
       brand TEXT NOT NULL DEFAULT '',
+      category TEXT NOT NULL DEFAULT 'staple',
       basis_type TEXT NOT NULL DEFAULT 'per_100g',
       serving_size_g REAL,
       calories_kcal REAL NOT NULL DEFAULT 0,
@@ -248,6 +312,19 @@ export function openDatabase(dataDir) {
     );
   `);
 
+  // 平滑迁移既有数据库：为 foods 表补充 category 字段并智能回填
+  const foodCols = db.prepare('PRAGMA table_info(foods)').all();
+  if (!foodCols.some((c) => c.name === 'category')) {
+    db.exec("ALTER TABLE foods ADD COLUMN category TEXT NOT NULL DEFAULT 'staple';");
+    const existingFoods = db
+      .prepare('SELECT id, name, carbs_g, protein_g, fat_g FROM foods')
+      .all();
+    const updateCat = db.prepare('UPDATE foods SET category = ? WHERE id = ?');
+    for (const row of existingFoods) {
+      updateCat.run(inferFoodCategoryServer(row), row.id);
+    }
+  }
+
   return db;
 }
 
@@ -277,8 +354,8 @@ export function seedUserDefaults(db, userId) {
   }
 
   const insertFood = db.prepare(`
-    INSERT INTO foods (id, user_id, name, brand, basis_type, serving_size_g, calories_kcal, carbs_g, protein_g, fat_g, source, raw_ocr_text, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO foods (id, user_id, name, brand, category, basis_type, serving_size_g, calories_kcal, carbs_g, protein_g, fat_g, source, raw_ocr_text, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   for (const food of DEFAULT_FOODS) {
     insertFood.run(
@@ -286,6 +363,7 @@ export function seedUserDefaults(db, userId) {
       userId,
       food.name,
       food.brand,
+      food.category,
       food.basisType,
       food.servingSizeG,
       food.caloriesKcal,
@@ -349,6 +427,7 @@ export function mapFood(row) {
     id: row.id,
     name: row.name,
     brand: row.brand ?? '',
+    category: normalizeFoodCategoryServer(row.category, row),
     basisType: row.basis_type,
     servingSizeG: row.serving_size_g !== null ? Number(row.serving_size_g) : null,
     caloriesKcal: Number(row.calories_kcal),

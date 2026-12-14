@@ -40,9 +40,9 @@ const STEP_STYLE: Record<
     ring: 'border-[#B85D43]/30 bg-[#FDF7F5]',
   },
   3: {
-    badge: 'bg-[#8C7A6B]/15 text-[#665649]',
-    accent: 'text-[#8C7A6B]',
-    ring: 'border-[#E8E0D5] bg-[#FAF7F2]',
+    badge: 'bg-[#5C7C5E]/15 text-[#3F5D41]',
+    accent: 'text-[#5C7C5E]',
+    ring: 'border-[#5C7C5E]/30 bg-[#F4F8F4]',
   },
 };
 
@@ -146,11 +146,11 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
           <div className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-[#5C7C5E]" />
             <h2 className="text-base font-semibold text-[#2D2823]">
-              智能配餐计算（① 碳水优先 → ② 蛋白质 → ③ 脂肪）
+              智能配餐计算（① 主食类满足碳水 → ② 肉蛋类填充 → ③ 蔬菜类填充）
             </h2>
           </div>
           <p className="mt-1 text-xs text-[#7A7066]">
-            从食物热量库中标记「今日要吃」的食材，系统按顺序自动算出各食材应吃重量
+            优先用主食精准凑齐碳水目标，再扣除主食自带蛋白与脂肪后用肉蛋类和蔬菜类填充
           </p>
         </div>
 
@@ -196,10 +196,10 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
       {selectedFoods.length === 0 ? (
         <div className="mt-4 rounded-2xl border border-dashed border-[#D8CEC0] bg-[#F8F5F0]/75 p-4">
           <p className="text-xs font-medium text-[#2D2823]">
-            尚未标记今天要吃的食材，可以直接点选下方快捷食材或前往食物库挑选：
+            尚未标记今天要吃的食材，可以直接点选下方快捷食材或前往食物库按分类挑选：
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
-            {foods.slice(0, 8).map((food) => (
+            {foods.slice(0, 9).map((food) => (
               <button
                 key={food.id}
                 type="button"
@@ -222,17 +222,17 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
         </div>
       ) : (
         <div className="mt-4 space-y-4">
-          {/* 严格按 1. 碳水 -> 2. 蛋白质 -> 3. 脂肪 依次展示 */}
+          {/* 严格按 ① 主食类 -> ② 肉蛋类 -> ③ 蔬菜类 展示 */}
           <div className="grid gap-3 lg:grid-cols-3">
             {plan.steps.map((step) => {
               const st = STEP_STYLE[step.priority];
               const statusBadge =
                 step.status === 'met'
-                  ? '已达标'
+                  ? '已匹配'
                   : step.status === 'missing_food'
                     ? '未选食材'
                     : step.status === 'under'
-                      ? '略偏低'
+                      ? '待补足'
                       : '略偏高';
 
               return (
@@ -244,28 +244,26 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
                     <span
                       className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${st.badge}`}
                     >
-                      {step.priority}. {step.label}
+                      {step.label}
                     </span>
                     <span className="text-[11px] font-medium text-[#7A7066]">
                       {statusBadge}
                     </span>
                   </div>
 
-                  <div className="mt-2.5 flex items-baseline justify-between border-b border-[#E8E0D5]/80 pb-2.5">
-                    <div>
-                      <span className="text-lg font-bold text-[#2D2823]">
-                        {step.plannedG}g
-                      </span>
-                      <span className="ml-1 text-xs text-[#7A7066]">
-                        / 目标 {step.targetG}g
-                      </span>
+                  <div className="mt-2.5 border-b border-[#E8E0D5]/80 pb-2.5">
+                    <div className="text-sm font-bold text-[#2D2823]">
+                      {step.plannedText}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-[#7A7066]">
+                      {step.targetText}
                     </div>
                   </div>
 
                   <div className="mt-3 flex-1 space-y-2">
                     {step.allocations.length === 0 ? (
                       <p className="text-xs text-[#7A7066]">
-                        未标记此类主力食材
+                        未标记此分类食材
                       </p>
                     ) : (
                       step.allocations.map((item) => (
@@ -310,9 +308,9 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
             })}
           </div>
 
-          {/* 提示说明 */}
+          {/* 提示与异常校验说明 */}
           {plan.notices.length > 0 && (
-            <div className="space-y-1 rounded-2xl border border-[#C98A3E]/30 bg-[#C98A3E]/8 px-3.5 py-2.5 text-xs text-[#7D531E]">
+            <div className="space-y-1.5 rounded-2xl border border-[#C98A3E]/30 bg-[#C98A3E]/8 px-3.5 py-2.5 text-xs text-[#7D531E]">
               {plan.notices.map((notice, idx) => (
                 <div key={idx} className="flex items-start gap-1.5">
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />

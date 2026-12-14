@@ -78,6 +78,7 @@ create table if not exists public.foods (
   user_id uuid not null references auth.users (id) on delete cascade,
   name text not null,
   brand text not null default '',
+  category text not null check (category in ('staple', 'meat_egg', 'vegetable')) default 'staple',
   basis_type text not null check (basis_type in ('per_100g', 'per_100ml', 'per_serving')) default 'per_100g',
   serving_size_g numeric(7, 2),
   calories_kcal numeric(8, 2) not null default 0,
@@ -88,6 +89,8 @@ create table if not exists public.foods (
   raw_ocr_text text,
   created_at timestamptz not null default now()
 );
+
+alter table public.foods add column if not exists category text not null default 'staple';
 
 create index if not exists idx_foods_user_id on public.foods (user_id);
 alter table public.foods enable row level security;

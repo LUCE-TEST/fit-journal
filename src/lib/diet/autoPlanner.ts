@@ -1,10 +1,11 @@
-import type { FoodItem, MacroTargets } from '../../types/domain';
+import type { FoodCategory, FoodItem, MacroTargets } from '../../types/domain';
+import { normalizeFoodCategory } from './foodCategory';
 
 export type MacroRole = 'carbs' | 'protein' | 'fat';
 
 export interface PlannedFoodAllocation {
   food: FoodItem;
-  role: MacroRole;
+  category: FoodCategory;
   /** 建议食用克数/毫升数（对于按份计价的食物为 servings * servingSizeG） */
   amountG: number;
   /** 若为 per_serving，则为份数；否则为 null */
@@ -17,10 +18,10 @@ export interface PlannedFoodAllocation {
 
 export interface PriorityStepSummary {
   priority: 1 | 2 | 3;
-  role: MacroRole;
+  category: FoodCategory;
   label: string;
-  targetG: number;
-  plannedG: number;
+  targetText: string;
+  plannedText: string;
   status: 'met' | 'under' | 'over' | 'missing_food';
   allocations: PlannedFoodAllocation[];
 }
@@ -31,12 +32,6 @@ export interface AutoDietPlanResult {
   totals: MacroTargets;
   targets: MacroTargets;
   notices: string[];
-}
-
-interface MacroVec {
-  c: number;
-  p: number;
-  f: number;
 }
 
 function round1(n: number): number {
@@ -51,29 +46,6 @@ export function classifyFoodRole(food: FoodItem): MacroRole {
   if (cCal >= pCal && cCal >= fCal) return 'carbs';
   if (pCal >= cCal && pCal >= fCal) return 'protein';
   return 'fat';
-}
-
-function getPrimaryMacro(food: FoodItem, role: MacroRole): number {
-  if (role === 'carbs') return Math.max(0, food.carbsG);
-  if (role === 'protein') return Math.max(0, food.proteinG);
-  return Math.max(0, food.fatG);
-}
-
-function buildGroupUnitVector(foods: FoodItem[], role: MacroRole): MacroVec | null {
-  const valid = foods.filter((f) => getPrimaryMacro(f, role) > 0.05);
-  if (valid.length === 0) return null;
-
-  const k = valid.length;
-  let c = 0;
-  let p = 0;
-  let f = 0;
-  for (const item of valid) {
-    const primary = getPrimaryMacro(item, role);
-    c += item.carbsG / primary / k;
-    p += item.proteinG / primary / k;
-    f += item.fatG / primary / k;
-  }
-  return { c, p, f };
 }
 
 function solve2x2(
@@ -92,57 +64,11 @@ function solve2x2(
   return [x1, x2];
 }
 
-function det3(m: number[][]): number {
-  return (
-    m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) -
-    m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
-    m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
-  );
-}
-
-function solve3x3(
-  v1: MacroVec,
-  v2: MacroVec,
-  v3: MacroVec,
-  t: MacroVec
-): [number, number, number] | null {
-  const A = [
-    [v1.c, v2.c, v3.c],
-    [v1.p, v2.p, v3.p],
-    [v1.f, v2.f, v3.f],
-  ];
-  const d = det3(A);
-  if (Math.abs(d) < 1e-8) return null;
-
-  const d1 = det3([
-    [t.c, v2.c, v3.c],
-    [t.p, v2.p, v3.p],
-    [t.f, v2.f, v3.f],
-  ]);
-  const d2 = det3([
-    [v1.c, t.c, v3.c],
-    [v1.p, t.p, v3.p],
-    [v1.f, t.f, v3.f],
-  ]);
-  const d3 = det3([
-    [v1.c, v2.c, t.c],
-    [v1.p, v2.p, t.p],
-    [v1.f, v2.f, t.f],
-  ]);
-
-  const x1 = d1 / d;
-  const x2 = d2 / d;
-  const x3 = d3 / d;
-  if (!Number.isFinite(x1) || !Number.isFinite(x2) || !Number.isFinite(x3)) {
-    return null;
-  }
-  return [x1, x2, x3];
-}
-
-function roundAllocation(
+function buildAllocation(
   food: FoodItem,
-  role: MacroRole,
-  rawUnits: number
+  category: FoodCategory,
+  rawUnits: number,
+  gramStep: 0.1 | 1 | 10
 ): PlannedFoodAllocation {
   const clampedUnits = Math.max(0, rawUnits);
   let ratio = clampedUnits;
@@ -156,16 +82,17 @@ function roundAllocation(
     amountG = round1((food.servingSizeG ?? 100) * roundedServings);
   } else {
     const rawGrams = clampedUnits * 100;
-    // 高密度油脂（如食用油、坚果）精确到 1g，常规食材按 5g 取整更实用
-    const step = food.fatG >= 40 ? 1 : 5;
-    const roundedGrams = Math.round(rawGrams / step) * step;
+    const roundedGrams =
+      gramStep === 0.1
+        ? round1(rawGrams)
+        : Math.round(rawGrams / gramStep) * gramStep;
     amountG = roundedGrams;
     ratio = roundedGrams / 100;
   }
 
   return {
     food,
-    role,
+    category,
     amountG,
     servings,
     caloriesKcal: Math.round(food.caloriesKcal * ratio),
@@ -175,23 +102,28 @@ function roundAllocation(
   };
 }
 
-function evalStepStatus(
-  hasFoods: boolean,
-  plannedG: number,
-  targetG: number
-): PriorityStepSummary['status'] {
-  if (!hasFoods) return 'missing_food';
-  if (targetG <= 0) return plannedG <= 2 ? 'met' : 'over';
-  const ratio = plannedG / targetG;
-  if (ratio < 0.88 && targetG - plannedG > 3) return 'under';
-  if (ratio > 1.12 && plannedG - targetG > 3) return 'over';
-  return 'met';
+function buildGroupUnitPF(
+  foods: FoodItem[],
+  primaryField: 'proteinG' | 'fatG'
+): { p: number; f: number } | null {
+  const valid = foods.filter((item) => item[primaryField] > 0.05);
+  if (valid.length === 0) return null;
+  const k = valid.length;
+  let p = 0;
+  let f = 0;
+  for (const item of valid) {
+    const base = item[primaryField];
+    p += item.proteinG / base / k;
+    f += item.fatG / base / k;
+  }
+  return { p, f };
 }
 
 /**
- * 按严格优先级（① 碳水化合物 → ② 蛋白质 → ③ 脂肪）从标记的食物库中自动计算食用分量。
- * 会自动扣除高优先级食物附带的次要营养素贡献（例如燕麦的蛋白/脂肪、全蛋的脂肪），
- * 优先求解非负联立均衡解，若某高优先级食物本身已超出低优先级上限，则按 ①→②→③ 顺序退化保底。
+ * 三阶段顺序配餐计算：
+ * ① 主食类（优先精确满足目标碳水化合物）
+ * ② 肉蛋类（扣除主食自带蛋白与脂肪后，填充剩余蛋白质与脂肪）
+ * ③ 蔬菜类（根据剩余热量空间，补充 200g~400g 蔬菜）
  */
 export function calculatePriorityMealPlan(
   selectedFoods: FoodItem[],
@@ -204,126 +136,131 @@ export function calculatePriorityMealPlan(
     caloriesKcal: Math.max(0, Math.round(rawTargets.caloriesKcal)),
   };
 
-  const carbsFoods: FoodItem[] = [];
-  const proteinFoods: FoodItem[] = [];
-  const fatFoods: FoodItem[] = [];
+  const stapleFoods: FoodItem[] = [];
+  const meatEggFoods: FoodItem[] = [];
+  const vegetableFoods: FoodItem[] = [];
 
   for (const food of selectedFoods) {
-    const role = classifyFoodRole(food);
-    if (role === 'carbs') carbsFoods.push(food);
-    else if (role === 'protein') proteinFoods.push(food);
-    else fatFoods.push(food);
+    const cat = normalizeFoodCategory(food.category, food);
+    if (cat === 'staple') stapleFoods.push(food);
+    else if (cat === 'meat_egg') meatEggFoods.push(food);
+    else vegetableFoods.push(food);
   }
 
-  // 若用户未单独勾选高蛋白肉类，但勾选了蛋类等兼具较高蛋白质的食物，将其提升满足第二优先级（蛋白质）
-  if (proteinFoods.length === 0 && fatFoods.length > 0) {
-    for (let i = fatFoods.length - 1; i >= 0; i--) {
-      const f = fatFoods[i];
-      const totalCal = Math.max(
-        1,
-        f.carbsG * 4 + f.proteinG * 4 + f.fatG * 9
-      );
-      if (f.proteinG > 0 && (f.proteinG * 4) / totalCal >= 0.25) {
-        proteinFoods.push(f);
-        fatFoods.splice(i, 1);
-      }
-    }
-  }
+  // =========================================================================
+  // ① 主食类：优先严格满足碳水目标（如 275g / 75g * 100 = 366.7g）
+  // =========================================================================
+  const validStaples = stapleFoods.filter((f) => f.carbsG > 0.05);
+  const stapleAllocations: PlannedFoodAllocation[] =
+    validStaples.length > 0
+      ? validStaples.map((food) => {
+          const carbShare = targets.carbsG / validStaples.length;
+          const rawUnits = carbShare / food.carbsG;
+          return buildAllocation(food, 'staple', rawUnits, 0.1);
+        })
+      : [];
 
-  const vC = buildGroupUnitVector(carbsFoods, 'carbs');
-  const vP = buildGroupUnitVector(proteinFoods, 'protein');
-  const vF = buildGroupUnitVector(fatFoods, 'fat');
+  const stapleCarbs = round1(
+    stapleAllocations.reduce((s, a) => s + a.carbsG, 0)
+  );
+  const stapleProtein = round1(
+    stapleAllocations.reduce((s, a) => s + a.proteinG, 0)
+  );
+  const stapleFat = round1(stapleAllocations.reduce((s, a) => s + a.fatG, 0));
+  const stapleKcal = stapleAllocations.reduce((s, a) => s + a.caloriesKcal, 0);
 
-  const tVec: MacroVec = {
-    c: targets.carbsG,
-    p: targets.proteinG,
-    f: targets.fatG,
-  };
+  // =========================================================================
+  // ② 肉蛋类：扣除主食顺带提供的蛋白与脂肪后，填充剩余蛋白质与脂肪
+  // =========================================================================
+  const remProtein = Math.max(0, round1(targets.proteinG - stapleProtein));
+  const remFat = Math.max(0, round1(targets.fatG - stapleFat));
 
-  let aC = 0;
+  const proteinPrimary = meatEggFoods.filter(
+    (f) => f.proteinG * 4 >= f.fatG * 9 && f.proteinG > 0.05
+  );
+  const fatPrimary = meatEggFoods.filter(
+    (f) => f.fatG * 9 > f.proteinG * 4 && f.fatG > 0.05
+  );
+
+  const vP = buildGroupUnitPF(proteinPrimary, 'proteinG');
+  const vF = buildGroupUnitPF(fatPrimary, 'fatG');
+
   let aP = 0;
   let aF = 0;
 
-  if (vC && vP && vF) {
-    const sol3 = solve3x3(vC, vP, vF, tVec);
-    if (sol3 && sol3[0] >= -1e-4 && sol3[1] >= -1e-4 && sol3[2] >= -1e-4) {
-      aC = Math.max(0, sol3[0]);
-      aP = Math.max(0, sol3[1]);
-      aF = Math.max(0, sol3[2]);
+  if (vP && vF) {
+    const sol = solve2x2(vP.p, vF.p, remProtein, vP.f, vF.f, remFat);
+    if (sol && sol[0] >= -1e-4 && sol[1] >= -1e-4) {
+      aP = Math.max(0, sol[0]);
+      aF = Math.max(0, sol[1]);
+    } else if (sol && sol[1] < 0) {
+      // 仅靠瘦肉蛋白就已经接近/超出脂肪目标：优先补齐蛋白质，油脂设为 0
+      aP = remProtein / vP.p;
+      aF = 0;
     } else {
-      // 3×3 不可行（常见原因是碳水/蛋白食材附带脂肪已接近或超过脂肪目标），退化为优先满足 ①碳水 + ②蛋白
-      const solCP = solve2x2(vC.c, vP.c, tVec.c, vC.p, vP.p, tVec.p);
-      if (solCP && solCP[0] >= -1e-4 && solCP[1] >= -1e-4) {
-        aC = Math.max(0, solCP[0]);
-        aP = Math.max(0, solCP[1]);
-      } else {
-        aC = tVec.c / vC.c;
-        const remP = Math.max(0, tVec.p - aC * vC.p);
-        aP = remP / vP.p;
-      }
-      const remF = Math.max(0, tVec.f - aC * vC.f - aP * vP.f);
-      aF = remF / vF.f;
+      aP = 0;
+      aF = remFat / vF.f;
     }
-  } else if (vC && vP) {
-    const solCP = solve2x2(vC.c, vP.c, tVec.c, vC.p, vP.p, tVec.p);
-    if (solCP && solCP[0] >= -1e-4 && solCP[1] >= -1e-4) {
-      aC = Math.max(0, solCP[0]);
-      aP = Math.max(0, solCP[1]);
-    } else {
-      aC = tVec.c / vC.c;
-      const remP = Math.max(0, tVec.p - aC * vC.p);
-      aP = remP / vP.p;
-    }
-  } else if (vC && vF) {
-    const solCF = solve2x2(vC.c, vF.c, tVec.c, vC.f, vF.f, tVec.f);
-    if (solCF && solCF[0] >= -1e-4 && solCF[1] >= -1e-4) {
-      aC = Math.max(0, solCF[0]);
-      aF = Math.max(0, solCF[1]);
-    } else {
-      aC = tVec.c / vC.c;
-      const remF = Math.max(0, tVec.f - aC * vC.f);
-      aF = remF / vF.f;
-    }
-  } else if (vP && vF) {
-    const solPF = solve2x2(vP.p, vF.p, tVec.p, vP.f, vF.f, tVec.f);
-    if (solPF && solPF[0] >= -1e-4 && solPF[1] >= -1e-4) {
-      aP = Math.max(0, solPF[0]);
-      aF = Math.max(0, solPF[1]);
-    } else {
-      aP = tVec.p / vP.p;
-      const remF = Math.max(0, tVec.f - aP * vP.f);
-      aF = remF / vF.f;
-    }
-  } else if (vC) {
-    aC = tVec.c / vC.c;
   } else if (vP) {
-    aP = tVec.p / vP.p;
+    aP = remProtein / vP.p;
   } else if (vF) {
-    aF = tVec.f / vF.f;
+    // 只有蛋类/坚果等偏脂肉蛋：若含较高蛋白质（如全蛋），优先满足剩余蛋白质
+    const hasHighProtein = fatPrimary.some((f) => {
+      const cal = Math.max(1, f.carbsG * 4 + f.proteinG * 4 + f.fatG * 9);
+      return (f.proteinG * 4) / cal >= 0.25;
+    });
+    if (hasHighProtein && vF.p > 0.05) {
+      aF = remProtein / vF.p;
+    } else {
+      aF = remFat / vF.f;
+    }
   }
 
-  const buildAllocations = (
-    foods: FoodItem[],
-    role: MacroRole,
-    totalPrimaryG: number
-  ): PlannedFoodAllocation[] => {
-    const valid = foods.filter((f) => getPrimaryMacro(f, role) > 0.05);
-    if (valid.length === 0) return [];
-    const sharePerFood = totalPrimaryG / valid.length;
-    return valid.map((food) => {
-      const rawUnits = sharePerFood / getPrimaryMacro(food, role);
-      return roundAllocation(food, role, rawUnits);
-    });
-  };
+  const validPFoods = proteinPrimary.filter((f) => f.proteinG > 0.05);
+  const validFFoods = fatPrimary.filter((f) => f.fatG > 0.05);
 
-  const carbsAllocations = buildAllocations(carbsFoods, 'carbs', aC);
-  const proteinAllocations = buildAllocations(proteinFoods, 'protein', aP);
-  const fatAllocations = buildAllocations(fatFoods, 'fat', aF);
+  const meatEggAllocations: PlannedFoodAllocation[] = [
+    ...validPFoods.map((food) =>
+      buildAllocation(food, 'meat_egg', aP / validPFoods.length / food.proteinG, 1)
+    ),
+    ...validFFoods.map((food) =>
+      buildAllocation(food, 'meat_egg', aF / validFFoods.length / food.fatG, 1)
+    ),
+  ];
+
+  const meatProtein = round1(
+    meatEggAllocations.reduce((s, a) => s + a.proteinG, 0)
+  );
+  const meatFat = round1(meatEggAllocations.reduce((s, a) => s + a.fatG, 0));
+  const meatKcal = meatEggAllocations.reduce((s, a) => s + a.caloriesKcal, 0);
+
+  // =========================================================================
+  // ③ 蔬菜类：在主食与肉蛋填充完成后，按剩余热量空间补充 200g~400g 蔬菜
+  // =========================================================================
+  const remKcalAfterStep2 = targets.caloriesKcal - (stapleKcal + meatKcal);
+  const totalVegGrams =
+    remKcalAfterStep2 >= 120 ? 400 : remKcalAfterStep2 >= 40 ? 300 : 200;
+
+  const vegetableAllocations: PlannedFoodAllocation[] =
+    vegetableFoods.length > 0
+      ? vegetableFoods.map((food) => {
+          const shareGrams = totalVegGrams / vegetableFoods.length;
+          const rawUnits =
+            food.basisType === 'per_serving'
+              ? shareGrams / (food.servingSizeG ?? 100)
+              : shareGrams / 100;
+          return buildAllocation(food, 'vegetable', rawUnits, 10);
+        })
+      : [];
+
+  const vegTotalGrams = round1(
+    vegetableAllocations.reduce((s, a) => s + a.amountG, 0)
+  );
 
   const allocations = [
-    ...carbsAllocations,
-    ...proteinAllocations,
-    ...fatAllocations,
+    ...stapleAllocations,
+    ...meatEggAllocations,
+    ...vegetableAllocations,
   ];
 
   const totals: MacroTargets = {
@@ -335,62 +272,90 @@ export function calculatePriorityMealPlan(
     ),
   };
 
+  const stapleStatus: PriorityStepSummary['status'] =
+    stapleAllocations.length === 0
+      ? 'missing_food'
+      : Math.abs(stapleCarbs - targets.carbsG) <= Math.max(5, targets.carbsG * 0.1)
+        ? 'met'
+        : stapleCarbs < targets.carbsG
+          ? 'under'
+          : 'over';
+
+  const totalProteinAfterStep2 = round1(stapleProtein + meatProtein);
+  const totalFatAfterStep2 = round1(stapleFat + meatFat);
+  const meatStatus: PriorityStepSummary['status'] =
+    meatEggAllocations.length === 0
+      ? 'missing_food'
+      : totalProteinAfterStep2 >= targets.proteinG * 0.88 &&
+          totalFatAfterStep2 <= Math.max(targets.fatG * 1.15, targets.fatG + 5)
+        ? 'met'
+        : totalProteinAfterStep2 < targets.proteinG * 0.88
+          ? 'under'
+          : 'over';
+
+  const vegStatus: PriorityStepSummary['status'] =
+    vegetableAllocations.length === 0 ? 'missing_food' : 'met';
+
   const steps: PriorityStepSummary[] = [
     {
       priority: 1,
-      role: 'carbs',
-      label: '优先 · 碳水化合物',
-      targetG: targets.carbsG,
-      plannedG: totals.carbsG,
-      status: evalStepStatus(carbsAllocations.length > 0, totals.carbsG, targets.carbsG),
-      allocations: carbsAllocations,
+      category: 'staple',
+      label: '① 主食类 · 优先满足碳水',
+      targetText: `碳水目标 ${targets.carbsG}g`,
+      plannedText: `主食碳水 ${stapleCarbs}g`,
+      status: stapleStatus,
+      allocations: stapleAllocations,
     },
     {
       priority: 2,
-      role: 'protein',
-      label: '第二 · 蛋白质',
-      targetG: targets.proteinG,
-      plannedG: totals.proteinG,
-      status: evalStepStatus(
-        proteinAllocations.length > 0,
-        totals.proteinG,
-        targets.proteinG
-      ),
-      allocations: proteinAllocations,
+      category: 'meat_egg',
+      label: '② 肉蛋类 · 填充蛋白与脂肪',
+      targetText: `剩余蛋白 ${remProtein}g · 脂肪 ${remFat}g`,
+      plannedText: `蛋白 +${meatProtein}g · 脂肪 +${meatFat}g`,
+      status: meatStatus,
+      allocations: meatEggAllocations,
     },
     {
       priority: 3,
-      role: 'fat',
-      label: '第三 · 脂肪',
-      targetG: targets.fatG,
-      plannedG: totals.fatG,
-      status: evalStepStatus(fatAllocations.length > 0, totals.fatG, targets.fatG),
-      allocations: fatAllocations,
+      category: 'vegetable',
+      label: '③ 蔬菜类 · 膳食纤维填充',
+      targetText: `建议蔬菜 ${totalVegGrams}g`,
+      plannedText: `已配蔬菜 ${vegTotalGrams}g`,
+      status: vegStatus,
+      allocations: vegetableAllocations,
     },
   ];
 
   const notices: string[] = [];
   if (selectedFoods.length === 0) {
-    notices.push('请先在「食物热量库」标记今天打算吃的食物。');
+    notices.push('请先在「食物热量库」按主食类 / 肉蛋类 / 蔬菜类标记今天要吃的食材。');
   } else {
-    if (carbsAllocations.length === 0 && targets.carbsG > 5) {
-      notices.push('当前未标记高碳水主食（如米饭、燕麦、吐司），第一优先级碳水暂由其他食材顺带补充。');
+    for (const food of selectedFoods) {
+      if (
+        (food.basisType === 'per_100g' || food.basisType === 'per_100ml') &&
+        food.carbsG + food.proteinG + food.fatG > 105
+      ) {
+        notices.push(
+          `「${food.name}」的每 100g 营养素之和已超过 100g（当前碳水 ${food.carbsG}g），可能误录成了整份数据，请去食物库点击编辑核对。`
+        );
+      }
     }
-    if (proteinAllocations.length === 0 && targets.proteinG > 5) {
-      notices.push('当前未标记高蛋白食物（如鸡胸肉、酸奶、鸡蛋），建议到食物库补充勾选。');
+
+    if (stapleAllocations.length === 0 && targets.carbsG > 5) {
+      notices.push('尚未标记「主食类」食材（如熟白米饭、生大米、燕麦），无法优先满足碳水需求。');
+    }
+    if (meatEggAllocations.length === 0 && (remProtein > 5 || remFat > 5)) {
+      notices.push('尚未标记「肉蛋类」食材（如鸡胸肉、全蛋、希腊酸奶、坚果），建议补选以填充蛋白质和脂肪。');
+    }
+    if (vegetableAllocations.length === 0) {
+      notices.push('尚未标记「蔬菜类」食材（如西兰花、生菜、圣女果），建议添加蔬菜增加饱腹感。');
     }
     if (
-      fatAllocations.length === 0 &&
-      targets.fatG - totals.fatG > 8
+      meatEggAllocations.length > 0 &&
+      totalFatAfterStep2 - targets.fatG > 5 &&
+      validFFoods.length > 0
     ) {
-      notices.push(
-        `脂肪尚缺 ${round1(targets.fatG - totals.fatG)}g，可在食物库标记坚果、橄榄油或全蛋以补齐第三优先级。`
-      );
-    }
-    if (totals.fatG - targets.fatG > 5 && fatAllocations.every((a) => a.amountG === 0)) {
-      notices.push(
-        '碳水与蛋白质食材本身附带的脂肪已超过今日脂肪上限，已按优先级自动将额外油脂设为 0g。'
-      );
+      notices.push('主食与高蛋白肉类提供的脂肪已达上限，已自动减少额外高脂食材用量。');
     }
   }
 

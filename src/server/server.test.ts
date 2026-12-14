@@ -88,7 +88,7 @@ describe('Self-Hosted SQLite Backend Integration', () => {
     const snapA = await api(srv.baseUrl, '/api/snapshot', {}, tokenA);
     expect(snapA.status).toBe(200);
     expect(snapA.json.formulas).toHaveLength(4);
-    expect(snapA.json.foods).toHaveLength(8);
+    expect(snapA.json.foods).toHaveLength(11);
     expect(snapA.json.profile.currentWeightKg).toBe(65);
 
     // 4. Create food, meal, workout, weight, and update plannedFoodIds

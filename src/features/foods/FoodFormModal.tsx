@@ -1,7 +1,14 @@
 import React, { useEffect, useState } from 'react';
+import { AlertTriangle } from 'lucide-react';
 import { Modal } from '../../components/Modal';
+import { inferFoodCategory, normalizeFoodCategory } from '../../lib/diet/foodCategory';
 import { useApp } from '../../store/AppContext';
-import type { FoodBasisType, FoodItem } from '../../types/domain';
+import {
+  FOOD_CATEGORY_LABELS,
+  type FoodBasisType,
+  type FoodCategory,
+  type FoodItem,
+} from '../../types/domain';
 
 interface FoodFormModalProps {
   open: boolean;
@@ -18,6 +25,8 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
 
   const [name, setName] = useState('');
   const [brand, setBrand] = useState('');
+  const [category, setCategory] = useState<FoodCategory>('staple');
+  const [categoryTouched, setCategoryTouched] = useState(false);
   const [basisType, setBasisType] = useState<FoodBasisType>('per_100g');
   const [servingSizeG, setServingSizeG] = useState('100');
   const [carbsG, setCarbsG] = useState('0');
@@ -31,6 +40,8 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
     if (editingFood) {
       setName(editingFood.name);
       setBrand(editingFood.brand);
+      setCategory(normalizeFoodCategory(editingFood.category, editingFood));
+      setCategoryTouched(true);
       setBasisType(editingFood.basisType);
       setServingSizeG(String(editingFood.servingSizeG ?? 100));
       setCarbsG(String(editingFood.carbsG));
@@ -40,6 +51,8 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
     } else {
       setName('');
       setBrand('');
+      setCategory('staple');
+      setCategoryTouched(false);
       setBasisType('per_100g');
       setServingSizeG('100');
       setCarbsG('');
@@ -49,12 +62,31 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
     }
   }, [open, editingFood]);
 
+  // 新增未手动改分类时，根据名称和营养素自动推荐分类
+  useEffect(() => {
+    if (!open || editingFood || categoryTouched) return;
+    setCategory(
+      inferFoodCategory({
+        name,
+        carbsG: Number(carbsG) || 0,
+        proteinG: Number(proteinG) || 0,
+        fatG: Number(fatG) || 0,
+        caloriesKcal: Number(caloriesKcal) || 0,
+      })
+    );
+  }, [open, editingFood, categoryTouched, name, carbsG, proteinG, fatG, caloriesKcal]);
+
   const autoCalcKcal = () => {
     const c = Number(carbsG) || 0;
     const p = Number(proteinG) || 0;
     const f = Number(fatG) || 0;
     setCaloriesKcal(String(Math.round(c * 4 + p * 4 + f * 9)));
   };
+
+  const macroSum =
+    (Number(carbsG) || 0) + (Number(proteinG) || 0) + (Number(fatG) || 0);
+  const hasPer100Overflow =
+    (basisType === 'per_100g' || basisType === 'per_100ml') && macroSum > 105;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -76,6 +108,7 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
         {
           name: name.trim(),
           brand: brand.trim(),
+          category,
           basisType,
           servingSizeG:
             basisType === 'per_serving'
@@ -101,7 +134,7 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
       open={open}
       onClose={onClose}
       title={editingFood ? '编辑食物营养数据' : '手动添加食物'}
-      subtitle="维护食物的碳水、蛋白质、脂肪与热量，供饮食模块直接调用"
+      subtitle="维护食物分类与碳水、蛋白质、脂肪、热量，供智能配餐与饮食打卡调用"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-2">
@@ -114,7 +147,7 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="例如：低脂全麦欧包"
+              placeholder="例如：生大米 / 鸡胸肉 / 西兰花"
               className="w-full rounded-xl border border-[#E8E0D5] bg-[#F8F5F0] px-3 py-2 text-sm outline-none focus:border-[#5C7C5E]"
             />
           </div>
@@ -126,9 +159,35 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
               type="text"
               value={brand}
               onChange={(e) => setBrand(e.target.value)}
-              placeholder="例如：盒马 / 自制"
+              placeholder="例如：五常大米 / 自制"
               className="w-full rounded-xl border border-[#E8E0D5] bg-[#F8F5F0] px-3 py-2 text-sm outline-none focus:border-[#5C7C5E]"
             />
+          </div>
+        </div>
+
+        {/* 食物分类：主食类 / 肉蛋类 / 蔬菜类 */}
+        <div>
+          <label className="mb-1.5 block text-xs font-medium text-[#7A7066]">
+            食物分类（决定智能配餐顺序）
+          </label>
+          <div className="grid grid-cols-3 gap-2 rounded-2xl bg-[#F3EDE4] p-1">
+            {(['staple', 'meat_egg', 'vegetable'] as FoodCategory[]).map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => {
+                  setCategory(cat);
+                  setCategoryTouched(true);
+                }}
+                className={`rounded-xl py-2 text-xs font-medium transition ${
+                  category === cat
+                    ? 'bg-white text-[#2D2823] shadow-2xs'
+                    : 'text-[#7A7066]'
+                }`}
+              >
+                {FOOD_CATEGORY_LABELS[cat]}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -208,6 +267,17 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
             />
           </div>
         </div>
+
+        {hasPer100Overflow && (
+          <div className="flex items-start gap-2 rounded-2xl border border-[#B85D43]/30 bg-[#FDF2EE] p-3 text-xs text-[#8E402B]">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              注意：当前「每 100g」下的碳水 + 蛋白 + 脂肪合计为{' '}
+              <strong>{Math.round(macroSum * 10) / 10}g</strong>（已超过
+              100g）。请确认是否误填了整份（如 250g）而非每 100g 的数值！
+            </span>
+          </div>
+        )}
 
         <div>
           <div className="mb-1 flex items-center justify-between">

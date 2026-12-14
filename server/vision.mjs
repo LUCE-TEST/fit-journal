@@ -97,9 +97,31 @@ export function parseVisionNutritionJson(rawContent) {
     }
   }
 
+  const rawCategory = String(data.category || '').trim();
+  let category =
+    rawCategory === 'staple' ||
+    rawCategory === 'meat_egg' ||
+    rawCategory === 'vegetable'
+      ? rawCategory
+      : null;
+  if (!category) {
+    if (
+      /西兰花|生菜|油麦菜|菠菜|黄瓜|番茄|西红柿|圣女果|青菜|蔬菜/.test(
+        String(data.name || '')
+      )
+    ) {
+      category = 'vegetable';
+    } else if (carbsG * 4 >= proteinG * 4 && carbsG * 4 >= fatG * 9) {
+      category = 'staple';
+    } else {
+      category = 'meat_egg';
+    }
+  }
+
   return {
     name: String(data.name || '').trim(),
     brand: String(data.brand || '').trim(),
+    category,
     basisType,
     servingSizeG,
     energyKj: energyKj !== null ? Math.round(energyKj) : null,
@@ -118,6 +140,7 @@ const NUTRITION_VISION_PROMPT = `你是一个专业的中国预包装食品标�
 {
   "name": "食品名称（如 榴莲千层、全麦吐司；看不清填空字符串）",
   "brand": "品牌名称（如 Angelia 安旗、桂格；没有则填空字符串）",
+  "category": "staple 或 meat_egg 或 vegetable（主食/谷物/米面/面包/甜点填 staple；肉蛋奶/蛋白/坚果油脂填 meat_egg；蔬菜菌菇填 vegetable）",
   "basisType": "per_100g 或 per_100ml 或 per_serving",
   "servingSizeG": 100,
   "energyKj": 数字或null（表格中的千焦 kJ 数值，若表里只有千卡则填null）,

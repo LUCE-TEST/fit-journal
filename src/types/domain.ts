@@ -6,6 +6,8 @@ export type MealType = 'breakfast' | 'lunch' | 'dinner' | 'snack';
 
 export type FoodSource = 'ocr' | 'manual';
 
+export type FoodCategory = 'staple' | 'meat_egg' | 'vegetable';
+
 export interface UserProfile {
   id: string;
   currentWeightKg: number;
@@ -39,6 +41,7 @@ export interface FoodItem {
   id: string;
   name: string;
   brand: string;
+  category: FoodCategory;
   basisType: FoodBasisType;
   servingSizeG: number | null;
   caloriesKcal: number;
@@ -106,4 +109,10 @@ export const BASIS_LABELS: Record<FoodBasisType, string> = {
   per_100g: '每 100 克 (g)',
   per_100ml: '每 100 毫升 (mL)',
   per_serving: '每份',
+};
+
+export const FOOD_CATEGORY_LABELS: Record<FoodCategory, string> = {
+  staple: '主食类',
+  meat_egg: '肉蛋类',
+  vegetable: '蔬菜类',
 };

@@ -1,3 +1,4 @@
+import { normalizeFoodCategory } from '../lib/diet/foodCategory';
 import { DEFAULT_FORMULA_PRESETS } from '../lib/formula/evaluator';
 import type {
   DietFormula,
@@ -80,7 +81,10 @@ export class LocalRepository implements DataRepository {
                 : [],
             },
             formulas: parsed.formulas,
-            foods: parsed.foods ?? createStarterFoods(),
+            foods: (parsed.foods ?? createStarterFoods()).map((f) => ({
+              ...f,
+              category: normalizeFoodCategory(f.category, f),
+            })),
             mealLogs: parsed.mealLogs ?? [],
             workoutLogs: parsed.workoutLogs ?? [],
             weightLogs: parsed.weightLogs ?? [],
@@ -363,6 +367,7 @@ export class SupabaseRepository implements DataRepository {
         user_id: this.userId,
         name: f.name,
         brand: f.brand,
+        category: f.category,
         basis_type: f.basisType,
         serving_size_g: f.servingSizeG,
         calories_kcal: f.caloriesKcal,
@@ -489,6 +494,7 @@ export class SupabaseRepository implements DataRepository {
         user_id: this.userId,
         name: input.name,
         brand: input.brand,
+        category: input.category,
         basis_type: input.basisType,
         serving_size_g: input.servingSizeG,
         calories_kcal: input.caloriesKcal,
@@ -511,6 +517,7 @@ export class SupabaseRepository implements DataRepository {
     const dbPatch: Record<string, unknown> = {};
     if (input.name !== undefined) dbPatch.name = input.name;
     if (input.brand !== undefined) dbPatch.brand = input.brand;
+    if (input.category !== undefined) dbPatch.category = input.category;
     if (input.basisType !== undefined) dbPatch.basis_type = input.basisType;
     if (input.servingSizeG !== undefined) dbPatch.serving_size_g = input.servingSizeG;
     if (input.caloriesKcal !== undefined) dbPatch.calories_kcal = input.caloriesKcal;
@@ -637,6 +644,7 @@ export class SupabaseRepository implements DataRepository {
       await this.createFood({
         name: f.name,
         brand: f.brand,
+        category: normalizeFoodCategory(f.category, f),
         basisType: f.basisType,
         servingSizeG: f.servingSizeG,
         caloriesKcal: f.caloriesKcal,
@@ -744,16 +752,27 @@ function mapFormulaFromDb(row: any): DietFormula {
 }
 
 function mapFoodFromDb(row: any): FoodItem {
+  const carbsG = Number(row.carbs_g);
+  const proteinG = Number(row.protein_g);
+  const fatG = Number(row.fat_g);
+  const caloriesKcal = Number(row.calories_kcal);
   return {
     id: row.id,
     name: row.name,
     brand: row.brand ?? '',
+    category: normalizeFoodCategory(row.category, {
+      name: row.name ?? '',
+      carbsG,
+      proteinG,
+      fatG,
+      caloriesKcal,
+    }),
     basisType: row.basis_type,
     servingSizeG: row.serving_size_g !== null ? Number(row.serving_size_g) : null,
-    caloriesKcal: Number(row.calories_kcal),
-    carbsG: Number(row.carbs_g),
-    proteinG: Number(row.protein_g),
-    fatG: Number(row.fat_g),
+    caloriesKcal,
+    carbsG,
+    proteinG,
+    fatG,
     source: row.source,
     rawOcrText: row.raw_ocr_text ?? null,
     createdAt: row.created_at,

@@ -11,9 +11,14 @@ import {
   UtensilsCrossed,
 } from 'lucide-react';
 import { todayString } from '../../lib/date';
-import { classifyFoodRole } from '../../lib/diet/autoPlanner';
+import { normalizeFoodCategory } from '../../lib/diet/foodCategory';
 import { useApp } from '../../store/AppContext';
-import { BASIS_LABELS, type FoodItem, type FoodSource } from '../../types/domain';
+import {
+  BASIS_LABELS,
+  FOOD_CATEGORY_LABELS,
+  type FoodCategory,
+  type FoodItem,
+} from '../../types/domain';
 import { AddMealModal } from '../diet/AddMealModal';
 import { FoodFormModal } from './FoodFormModal';
 import { OcrScannerModal } from './OcrScannerModal';
@@ -29,8 +34,8 @@ export const FoodsPage: React.FC = () => {
   } = useApp();
 
   const [search, setSearch] = useState('');
-  const [sourceFilter, setSourceFilter] = useState<
-    'all' | 'planned' | FoodSource
+  const [categoryFilter, setCategoryFilter] = useState<
+    'all' | FoodCategory | 'planned'
   >('all');
   const [ocrOpen, setOcrOpen] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
@@ -42,13 +47,29 @@ export const FoodsPage: React.FC = () => {
     [profile.plannedFoodIds]
   );
 
+  const categoryCounts = useMemo(() => {
+    let staple = 0;
+    let meat_egg = 0;
+    let vegetable = 0;
+    for (const f of foods) {
+      const cat = normalizeFoodCategory(f.category, f);
+      if (cat === 'staple') staple++;
+      else if (cat === 'meat_egg') meat_egg++;
+      else vegetable++;
+    }
+    return { staple, meat_egg, vegetable };
+  }, [foods]);
+
   const filteredFoods = useMemo(() => {
     const q = search.trim().toLowerCase();
     return foods.filter((f) => {
-      if (sourceFilter === 'planned' && !plannedSet.has(f.id)) return false;
+      const cat = normalizeFoodCategory(f.category, f);
+      if (categoryFilter === 'planned' && !plannedSet.has(f.id)) return false;
       if (
-        (sourceFilter === 'ocr' || sourceFilter === 'manual') &&
-        f.source !== sourceFilter
+        (categoryFilter === 'staple' ||
+          categoryFilter === 'meat_egg' ||
+          categoryFilter === 'vegetable') &&
+        cat !== categoryFilter
       ) {
         return false;
       }
@@ -57,24 +78,24 @@ export const FoodsPage: React.FC = () => {
         f.name.toLowerCase().includes(q) || f.brand.toLowerCase().includes(q)
       );
     });
-  }, [foods, plannedSet, search, sourceFilter]);
+  }, [categoryFilter, foods, plannedSet, search]);
 
   const plannedFoods = useMemo(
     () => foods.filter((f) => plannedSet.has(f.id)),
     [foods, plannedSet]
   );
 
-  const roleSummary = useMemo(() => {
-    let carbs = 0;
-    let protein = 0;
-    let fat = 0;
+  const plannedCategorySummary = useMemo(() => {
+    let staple = 0;
+    let meat_egg = 0;
+    let vegetable = 0;
     for (const f of plannedFoods) {
-      const r = classifyFoodRole(f);
-      if (r === 'carbs') carbs++;
-      else if (r === 'protein') protein++;
-      else fat++;
+      const cat = normalizeFoodCategory(f.category, f);
+      if (cat === 'staple') staple++;
+      else if (cat === 'meat_egg') meat_egg++;
+      else vegetable++;
     }
-    return { carbs, protein, fat };
+    return { staple, meat_egg, vegetable };
   }, [plannedFoods]);
 
   return (
@@ -124,8 +145,9 @@ export const FoodsPage: React.FC = () => {
                 已标记今日要吃的食材（{plannedFoods.length} 项）
               </div>
               <div className="mt-0.5 text-xs text-[#516652]">
-                ① 碳水主力 {roleSummary.carbs} 项 · ② 蛋白主力{' '}
-                {roleSummary.protein} 项 · ③ 脂肪/油脂 {roleSummary.fat} 项
+                ① 主食类 {plannedCategorySummary.staple} 项 · ② 肉蛋类{' '}
+                {plannedCategorySummary.meat_egg} 项 · ③ 蔬菜类{' '}
+                {plannedCategorySummary.vegetable} 项
               </div>
             </div>
           </div>
@@ -168,25 +190,29 @@ export const FoodsPage: React.FC = () => {
             [
               { id: 'all', label: `全部 (${foods.length})` },
               {
+                id: 'staple',
+                label: `主食类 (${categoryCounts.staple})`,
+              },
+              {
+                id: 'meat_egg',
+                label: `肉蛋类 (${categoryCounts.meat_egg})`,
+              },
+              {
+                id: 'vegetable',
+                label: `蔬菜类 (${categoryCounts.vegetable})`,
+              },
+              {
                 id: 'planned',
                 label: `今日要吃 (${plannedFoods.length})`,
-              },
-              {
-                id: 'ocr',
-                label: `OCR (${foods.filter((f) => f.source === 'ocr').length})`,
-              },
-              {
-                id: 'manual',
-                label: `手动 (${foods.filter((f) => f.source === 'manual').length})`,
               },
             ] as const
           ).map((tab) => (
             <button
               key={tab.id}
               type="button"
-              onClick={() => setSourceFilter(tab.id)}
+              onClick={() => setCategoryFilter(tab.id)}
               className={`rounded-xl px-3 py-1.5 text-xs font-medium transition ${
-                sourceFilter === tab.id
+                categoryFilter === tab.id
                   ? 'bg-white text-[#2D2823] shadow-2xs'
                   : 'text-[#7A7066]'
               }`}
@@ -211,19 +237,14 @@ export const FoodsPage: React.FC = () => {
         <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
           {filteredFoods.map((food) => {
             const isPlanned = plannedSet.has(food.id);
-            const role = classifyFoodRole(food);
-            const roleLabel =
-              role === 'carbs'
-                ? '① 主碳水'
-                : role === 'protein'
-                  ? '② 高蛋白'
-                  : '③ 脂肪类';
-            const roleClass =
-              role === 'carbs'
-                ? 'bg-[#C98A3E]/12 text-[#9F6824]'
-                : role === 'protein'
-                  ? 'bg-[#B85D43]/12 text-[#98422B]'
-                  : 'bg-[#8C7A6B]/14 text-[#665649]';
+            const cat = normalizeFoodCategory(food.category, food);
+            const catLabel = FOOD_CATEGORY_LABELS[cat];
+            const catClass =
+              cat === 'staple'
+                ? 'bg-[#C98A3E]/14 text-[#9F6824]'
+                : cat === 'meat_egg'
+                  ? 'bg-[#B85D43]/14 text-[#98422B]'
+                  : 'bg-[#5C7C5E]/14 text-[#3F5D41]';
 
             return (
               <div
@@ -242,9 +263,9 @@ export const FoodsPage: React.FC = () => {
                           {food.name}
                         </h3>
                         <span
-                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${roleClass}`}
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${catClass}`}
                         >
-                          {roleLabel}
+                          {catLabel}
                         </span>
                         {food.source === 'ocr' && (
                           <span className="shrink-0 rounded-full bg-[#5C7C5E]/15 px-2 py-0.5 text-[10px] font-medium text-[#5C7C5E]">

@@ -1,6 +1,7 @@
 import type {
   DietFormula,
   ExportBackupData,
+  FoodCategory,
   FoodItem,
   MealLog,
   UserProfile,
@@ -34,6 +35,7 @@ export interface VisionConfigStatus {
 export interface VisionOcrResult {
   name: string;
   brand: string;
+  category?: FoodCategory;
   basisType: 'per_100g' | 'per_100ml' | 'per_serving';
   servingSizeG: number | null;
   energyKj: number | null;

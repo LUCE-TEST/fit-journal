@@ -18,6 +18,7 @@ import {
   mapProfile,
   mapWeight,
   mapWorkout,
+  normalizeFoodCategoryServer,
   openDatabase,
   seedUserDefaults,
 } from './db.mjs';
@@ -512,14 +513,16 @@ export function createFitJournalServer({
         const body = await readJsonBody(req);
         const id = crypto.randomUUID();
         const now = new Date().toISOString();
+        const category = normalizeFoodCategoryServer(body.category, body);
         db.prepare(`
-          INSERT INTO foods (id, user_id, name, brand, basis_type, serving_size_g, calories_kcal, carbs_g, protein_g, fat_g, source, raw_ocr_text, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          INSERT INTO foods (id, user_id, name, brand, category, basis_type, serving_size_g, calories_kcal, carbs_g, protein_g, fat_g, source, raw_ocr_text, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           id,
           user.id,
           String(body.name || ''),
           String(body.brand || ''),
+          category,
           String(body.basisType || 'per_100g'),
           body.servingSizeG !== null && body.servingSizeG !== undefined
             ? Number(body.servingSizeG)
@@ -552,13 +555,23 @@ export function createFitJournalServer({
         }
         if (method === 'PUT') {
           const body = await readJsonBody(req);
+          const nextCategory =
+            body.category !== undefined
+              ? normalizeFoodCategoryServer(body.category, {
+                  name: body.name ?? existing.name,
+                  carbsG: body.carbsG ?? existing.carbs_g,
+                  proteinG: body.proteinG ?? existing.protein_g,
+                  fatG: body.fatG ?? existing.fat_g,
+                })
+              : normalizeFoodCategoryServer(existing.category, existing);
           db.prepare(`
             UPDATE foods
-            SET name = ?, brand = ?, basis_type = ?, serving_size_g = ?, calories_kcal = ?, carbs_g = ?, protein_g = ?, fat_g = ?, source = ?, raw_ocr_text = ?
+            SET name = ?, brand = ?, category = ?, basis_type = ?, serving_size_g = ?, calories_kcal = ?, carbs_g = ?, protein_g = ?, fat_g = ?, source = ?, raw_ocr_text = ?
             WHERE id = ? AND user_id = ?
           `).run(
             body.name !== undefined ? String(body.name) : existing.name,
             body.brand !== undefined ? String(body.brand) : existing.brand,
+            nextCategory,
             body.basisType !== undefined
               ? String(body.basisType)
               : existing.basis_type,
@@ -782,8 +795,8 @@ export function createFitJournalServer({
 
         if (Array.isArray(backup.foods)) {
           const insertFood = db.prepare(`
-            INSERT INTO foods (id, user_id, name, brand, basis_type, serving_size_g, calories_kcal, carbs_g, protein_g, fat_g, source, raw_ocr_text, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO foods (id, user_id, name, brand, category, basis_type, serving_size_g, calories_kcal, carbs_g, protein_g, fat_g, source, raw_ocr_text, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           `);
           for (const f of backup.foods) {
             insertFood.run(
@@ -791,6 +804,7 @@ export function createFitJournalServer({
               user.id,
               String(f.name),
               String(f.brand || ''),
+              normalizeFoodCategoryServer(f.category, f),
               String(f.basisType || 'per_100g'),
               f.servingSizeG ?? null,
               Number(f.caloriesKcal || 0),
