@@ -4,6 +4,9 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  ChefHat,
+  Clock,
+  Loader2,
   Pin,
   Plus,
   RefreshCw,
@@ -15,10 +18,17 @@ import {
   selectSmartDailyFoods,
   type PlannedFoodAllocation,
 } from '../../lib/diet/autoPlanner';
+import {
+  DEFAULT_RICE_WATER_RATIO,
+  calculateSteamedRice,
+  isRawRiceFood,
+} from '../../lib/diet/riceFormula';
+import { requestDailyRecipePlan } from '../../services/selfHostedClient';
 import { useApp } from '../../store/AppContext';
 import {
   FOOD_CATEGORY_LABELS,
   MEAL_LABELS,
+  type DailyRecipePlan,
   type MacroTargets,
   type MealType,
 } from '../../types/domain';
@@ -52,6 +62,102 @@ const STEP_STYLE: Record<
   },
 };
 
+function buildLocalFallbackRecipes(args: {
+  staples: Array<{ name: string; amountG: number }>;
+  meatEggs: Array<{ name: string; amountG: number }>;
+  vegetables: Array<{ name: string; amountG: number }>;
+  riceWaterRatio: number;
+}): DailyRecipePlan {
+  const s1 = args.staples[0] ?? { name: '全麦主食', amountG: 150 };
+  const m1 = args.meatEggs[0] ?? { name: '鸡胸肉/瘦肉', amountG: 150 };
+  const m2 = args.meatEggs[1] ?? m1;
+  const v1 = args.vegetables[0] ?? { name: '时蔬', amountG: 150 };
+  const v2 = args.vegetables[1] ?? v1;
+  const rawRiceTotal = args.staples
+    .filter((s) => isRawRiceFood(s))
+    .reduce((sum, s) => sum + s.amountG, 0);
+  const lunchRice = rawRiceTotal > 0 ? Math.round(rawRiceTotal * 0.55) : 0;
+  const dinnerRice =
+    rawRiceTotal > 0 ? Math.max(0, Math.round(rawRiceTotal - lunchRice)) : 0;
+
+  return {
+    summary: `本机离线模式下已根据 ${s1.name}、${m1.name}、${v1.name} 为你生成三餐家常减脂搭配与做法（登录阿里云端账号可调用大模型定制更多变式菜谱）。`,
+    source: 'builtin',
+    meals: [
+      {
+        mealType: 'breakfast',
+        mealName: '元气启动早餐',
+        riceNote: '',
+        dishes: [
+          {
+            name: `水煮/香煎 ${m2.name} 配 ${s1.name}`,
+            ingredients: [`${m2.name}`, `${s1.name}（约全日 25% 份额）`, '黑胡椒少许'],
+            prepMinutes: 8,
+            steps: [
+              `${m2.name} 提前煮熟或微煎，搭配适量主食开启全天代谢。`,
+            ],
+            tips: '早餐快手高蛋白，助于全天血糖平稳。',
+          },
+        ],
+      },
+      {
+        mealType: 'lunch',
+        mealName: '高蛋白稳碳水午餐',
+        riceNote:
+          lunchRice > 0
+            ? `蒸米饭（系数 ×${args.riceWaterRatio}）：${lunchRice}g 生米加 ${Math.round(lunchRice * args.riceWaterRatio)}g 水，熟米饭约 ${Math.round(lunchRice * args.riceWaterRatio)}g`
+            : '',
+        dishes: [
+          {
+            name: `嫩炒 ${m1.name}`,
+            ingredients: [
+              `${m1.name} ${Math.round(m1.amountG * 0.55)}g`,
+              '蒜末、生抽 1 勺、薄油 3g',
+            ],
+            prepMinutes: 12,
+            steps: [
+              `${m1.name} 切均匀薄片，加生抽蒜末腌制 8 分钟，热锅少油滑炒变色全熟出锅。`,
+            ],
+            tips: '少油快炒既嫩滑又低脂。',
+          },
+          {
+            name: `蒜蓉水油焖 ${v1.name}`,
+            ingredients: [`${v1.name} ${Math.round(v1.amountG)}g`, '蒜片、少许盐'],
+            prepMinutes: 6,
+            steps: [
+              `${v1.name} 洗净切好，蒜片爆香后大火翻炒 2 分钟，加两勺清水焖熟调味。`,
+            ],
+          },
+        ],
+      },
+      {
+        mealType: 'dinner',
+        mealName: '轻脂易消化晚餐',
+        riceNote:
+          dinnerRice > 0
+            ? `蒸米饭（系数 ×${args.riceWaterRatio}）：${dinnerRice}g 生米加 ${Math.round(dinnerRice * args.riceWaterRatio)}g 水，熟米饭约 ${Math.round(dinnerRice * args.riceWaterRatio)}g`
+            : '',
+        dishes: [
+          {
+            name: `葱姜清炖 ${m1.name}`,
+            ingredients: [`${m1.name} ${Math.round(m1.amountG * 0.45)}g`, '姜丝、葱花'],
+            prepMinutes: 12,
+            steps: [
+              '食材加姜丝少油微煎后加少量清水焖熟，出锅撒葱花和薄盐生抽。',
+            ],
+          },
+          {
+            name: `白灼 ${v2.name}`,
+            ingredients: [`${v2.name} ${Math.round(v2.amountG)}g`, '生抽 1 勺、香醋半勺'],
+            prepMinutes: 5,
+            steps: ['水开焯熟捞出控水，淋入蒜末生抽香醋汁拌匀即可。'],
+          },
+        ],
+      },
+    ],
+  };
+}
+
 export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
   logDate,
   targets,
@@ -62,6 +168,9 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
   const {
     foods,
     profile,
+    activeFormula,
+    backendProvider,
+    user,
     dietPlanSource,
     setDietPlanSource,
     setPlannedFoods,
@@ -76,6 +185,13 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
   const [targetMeal, setTargetMeal] = useState<MealType>('lunch');
   const [applying, setApplying] = useState(false);
   const [variantIndex, setVariantIndex] = useState(0);
+  const [recipePlan, setRecipePlan] = useState<DailyRecipePlan | null>(null);
+  const [generatingRecipes, setGeneratingRecipes] = useState(false);
+
+  const riceWaterRatio =
+    activeFormula?.riceWaterRatio && activeFormula.riceWaterRatio > 0
+      ? activeFormula.riceWaterRatio
+      : DEFAULT_RICE_WATER_RATIO;
 
   const markedSet = useMemo(
     () => new Set(profile.plannedFoodIds ?? []),
@@ -112,10 +228,7 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
       0,
       Math.round((targets.proteinG - consumed.proteinG) * 10) / 10
     );
-    const fatG = Math.max(
-      0,
-      Math.round((targets.fatG - consumed.fatG) * 10) / 10
-    );
+    const fatG = Math.max(0, Math.round((targets.fatG - consumed.fatG) * 10) / 10);
     return {
       carbsG,
       proteinG,
@@ -133,6 +246,49 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
     if (smartSelection.foods.length === 0) return;
     await setPlannedFoods(smartSelection.foods.map((f) => f.id));
     showToast('已锁定当前智能搭配为「今日要吃」食材');
+  };
+
+  const handleGenerateRecipes = async () => {
+    if (plan.allocations.length === 0) {
+      showToast('请先搭配主食、肉蛋或蔬菜后再规划三餐菜谱', 'info');
+      return;
+    }
+
+    const toPayload = (cat: 'staple' | 'meat_egg' | 'vegetable') =>
+      plan.allocations
+        .filter((a) => a.category === cat && a.amountG > 0)
+        .map((a) => ({ name: a.food.name, amountG: a.amountG }));
+
+    const payload = {
+      staples: toPayload('staple'),
+      meatEggs: toPayload('meat_egg'),
+      vegetables: toPayload('vegetable'),
+      targets: effectiveTargets,
+      riceWaterRatio,
+    };
+
+    setGeneratingRecipes(true);
+    try {
+      if (backendProvider === 'selfhosted' && user) {
+        const res = await requestDailyRecipePlan(payload);
+        setRecipePlan(res);
+        showToast(
+          res.source === 'ai'
+            ? `已调用 ${res.model || 'AI 大模型'} 规划今日三餐菜谱`
+            : '已生成今日三餐营养菜谱'
+        );
+      } else {
+        setRecipePlan(buildLocalFallbackRecipes(payload));
+        showToast('已生成今日三餐营养菜谱');
+      }
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : '菜谱生成失败，请稍后重试',
+        'error'
+      );
+    } finally {
+      setGeneratingRecipes(false);
+    }
   };
 
   const handleLogSingle = async (item: PlannedFoodAllocation) => {
@@ -191,7 +347,7 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
             </h2>
           </div>
           <p className="mt-1 text-xs text-[#7A7066]">
-            当前按 <span className="font-semibold text-[#2D2823]">{weightKg} kg</span> 体重目标，从「我的饮食库」优先用主食满足碳水后，再用肉蛋类和蔬菜类补充
+            当前按 <span className="font-semibold text-[#2D2823]">{weightKg} kg</span> 体重目标，从「我的饮食库」优先用主食满足碳水后，再用肉蛋类和蔬菜类补充（生米蒸饭系数 ×{riceWaterRatio}）
           </p>
         </div>
 
@@ -432,41 +588,60 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
                         </button>
                       </div>
                     ) : (
-                      step.allocations.map((item) => (
-                        <div
-                          key={item.food.id}
-                          className="flex items-center justify-between gap-2 rounded-xl bg-white/90 px-3 py-2 ring-1 ring-[#E8E0D5]"
-                        >
-                          <div className="min-w-0">
-                            <div className="truncate text-xs font-semibold text-[#2D2823]">
-                              {item.food.name}
+                      step.allocations.map((item) => {
+                        const rawRiceInfo =
+                          item.category === 'staple' &&
+                          isRawRiceFood(item.food) &&
+                          item.amountG > 0
+                            ? calculateSteamedRice(item.amountG, riceWaterRatio)
+                            : null;
+
+                        return (
+                          <div
+                            key={item.food.id}
+                            className="rounded-xl bg-white/90 px-3 py-2 ring-1 ring-[#E8E0D5]"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="truncate text-xs font-semibold text-[#2D2823]">
+                                  {item.food.name}
+                                </div>
+                                <div className="mt-0.5 text-[10px] text-[#7A7066]">
+                                  碳 {item.carbsG}g · 蛋 {item.proteinG}g · 脂{' '}
+                                  {item.fatG}g
+                                </div>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-1.5">
+                                <span className={`text-xs font-bold ${st.accent}`}>
+                                  {item.servings !== null
+                                    ? `${item.servings}份 (${item.amountG}g)`
+                                    : item.food.basisType === 'per_100ml'
+                                      ? `${item.amountG} mL`
+                                      : `${item.amountG} g`}
+                                </span>
+                                {item.amountG > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleLogSingle(item)}
+                                    title={`单独记入${MEAL_LABELS[targetMeal]}`}
+                                    className="rounded-lg bg-[#5C7C5E]/12 px-2 py-1 text-[10px] font-medium text-[#5C7C5E] hover:bg-[#5C7C5E]/20"
+                                  >
+                                    记入
+                                  </button>
+                                )}
+                              </div>
                             </div>
-                            <div className="mt-0.5 text-[10px] text-[#7A7066]">
-                              碳 {item.carbsG}g · 蛋 {item.proteinG}g · 脂{' '}
-                              {item.fatG}g
-                            </div>
-                          </div>
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            <span className={`text-xs font-bold ${st.accent}`}>
-                              {item.servings !== null
-                                ? `${item.servings}份 (${item.amountG}g)`
-                                : item.food.basisType === 'per_100ml'
-                                  ? `${item.amountG} mL`
-                                  : `${item.amountG} g`}
-                            </span>
-                            {item.amountG > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => void handleLogSingle(item)}
-                                title={`单独记入${MEAL_LABELS[targetMeal]}`}
-                                className="rounded-lg bg-[#5C7C5E]/12 px-2 py-1 text-[10px] font-medium text-[#5C7C5E] hover:bg-[#5C7C5E]/20"
-                              >
-                                记入
-                              </button>
+
+                            {rawRiceInfo && (
+                              <div className="mt-1.5 rounded-lg border border-[#C98A3E]/25 bg-[#FFFBF5] px-2.5 py-1 text-[11px] text-[#9F6824]">
+                                🍚 蒸米公式 (×{rawRiceInfo.ratio}，仅生米有效)：需加水{' '}
+                                <strong>{rawRiceInfo.waterG}g</strong> · 熟米饭重约{' '}
+                                <strong>{rawRiceInfo.cookedRiceG}g</strong>
+                              </div>
                             )}
                           </div>
-                        </div>
-                      ))
+                        );
+                      })
                     )}
                   </div>
                 </div>
@@ -499,11 +674,29 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={generatingRecipes || plan.allocations.length === 0}
+                onClick={() => void handleGenerateRecipes()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#C98A3E]/40 bg-white px-3.5 py-2 text-xs font-semibold text-[#9F6824] transition hover:bg-[#FFFBF5] disabled:opacity-50"
+              >
+                {generatingRecipes ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <ChefHat className="h-3.5 w-3.5" />
+                )}
+                {generatingRecipes
+                  ? 'AI 规划三餐做法中...'
+                  : recipePlan
+                    ? '重新规划三餐菜谱'
+                    : 'AI 规划今日三餐菜谱与做法'}
+              </button>
+
               <select
                 aria-label="选择记入餐次"
                 value={targetMeal}
                 onChange={(e) => setTargetMeal(e.target.value as MealType)}
-                className="rounded-xl border border-[#E8E0D5] bg-white px-2.5 py-1.5 text-xs font-medium text-[#2D2823] outline-none"
+                className="rounded-xl border border-[#E8E0D5] bg-white px-2.5 py-2 text-xs font-medium text-[#2D2823] outline-none"
               >
                 {(Object.keys(MEAL_LABELS) as MealType[]).map((m) => (
                   <option key={m} value={m}>
@@ -523,6 +716,92 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
               </button>
             </div>
           </div>
+
+          {/* AI 今日一日三餐菜名与做法规划区 */}
+          {recipePlan && (
+            <div className="space-y-3 rounded-2xl border border-[#E8E0D5] bg-[#FAF7F2] p-4">
+              <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-wrap items-center gap-2">
+                  <ChefHat className="h-4 w-4 text-[#C98A3E]" />
+                  <h3 className="text-sm font-semibold text-[#2D2823]">
+                    今日一日三餐菜谱与做法
+                  </h3>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                      recipePlan.source === 'ai'
+                        ? 'bg-[#5C7C5E]/15 text-[#3F5D41]'
+                        : 'bg-[#C98A3E]/15 text-[#9F6824]'
+                    }`}
+                  >
+                    {recipePlan.source === 'ai'
+                      ? `AI 大模型规划 · ${recipePlan.model || 'qwen'}`
+                      : '内置家常减脂菜谱'}
+                  </span>
+                </div>
+              </div>
+
+              <p className="text-xs text-[#7A7066]">{recipePlan.summary}</p>
+              {recipePlan.fallbackReason && (
+                <p className="text-[11px] text-[#9F6824]">
+                  说明：{recipePlan.fallbackReason}
+                </p>
+              )}
+
+              <div className="grid gap-3 lg:grid-cols-3">
+                {recipePlan.meals.map((meal) => (
+                  <div
+                    key={meal.mealType}
+                    className="flex flex-col rounded-2xl border border-[#E8E0D5] bg-white p-3.5"
+                  >
+                    <div className="border-b border-[#E8E0D5] pb-2">
+                      <div className="text-xs font-bold text-[#2D2823]">
+                        {MEAL_LABELS[meal.mealType]} · {meal.mealName}
+                      </div>
+                      {meal.riceNote && (
+                        <div className="mt-1 rounded-lg bg-[#FFFBF5] px-2 py-1 text-[11px] text-[#9F6824]">
+                          🍚 {meal.riceNote}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="mt-2.5 space-y-3">
+                      {meal.dishes.map((dish, idx) => (
+                        <div key={idx} className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-[#2D2823]">
+                              {dish.name}
+                            </span>
+                            <span className="inline-flex shrink-0 items-center gap-0.5 text-[10px] text-[#7A7066]">
+                              <Clock className="h-3 w-3" />
+                              {dish.prepMinutes} 分钟
+                            </span>
+                          </div>
+
+                          {dish.ingredients.length > 0 && (
+                            <div className="text-[11px] text-[#5C7C5E]">
+                              用料：{dish.ingredients.join(' · ')}
+                            </div>
+                          )}
+
+                          <ol className="list-decimal space-y-1 pl-4 text-[11px] leading-relaxed text-[#7A7066]">
+                            {dish.steps.map((stepText, sIdx) => (
+                              <li key={sIdx}>{stepText}</li>
+                            ))}
+                          </ol>
+
+                          {dish.tips && (
+                            <div className="text-[10px] text-[#9F6824]">
+                              💡 {dish.tips}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </section>

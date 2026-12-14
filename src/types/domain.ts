@@ -15,6 +15,12 @@ export interface UserProfile {
   activeFormulaId: string | null;
   dailyStairGoalMin: number;
   plannedFoodIds: string[];
+  dailyWaterGoalMl?: number;
+  dailyWaterCount?: number;
+  waterReminderEnabled?: boolean;
+  waterStartTime?: string;
+  waterEndTime?: string;
+  waterScheduleTimes?: string[];
   updatedAt: string;
 }
 
@@ -26,6 +32,7 @@ export interface DietFormula {
   carbsExpr: string;
   proteinExpr: string;
   fatExpr: string;
+  riceWaterRatio?: number;
   isPreset: boolean;
   createdAt: string;
 }
@@ -89,6 +96,37 @@ export interface WeightLog {
   createdAt: string;
 }
 
+export interface WaterLog {
+  id: string;
+  logDate: string;
+  amountMl: number;
+  note: string;
+  createdAt: string;
+}
+
+export interface RecipeDish {
+  name: string;
+  ingredients: string[];
+  prepMinutes: number;
+  steps: string[];
+  tips?: string;
+}
+
+export interface MealRecipePlan {
+  mealType: 'breakfast' | 'lunch' | 'dinner';
+  mealName: string;
+  riceNote?: string;
+  dishes: RecipeDish[];
+}
+
+export interface DailyRecipePlan {
+  summary: string;
+  source: 'ai' | 'builtin';
+  model?: string;
+  fallbackReason?: string;
+  meals: MealRecipePlan[];
+}
+
 export interface ExportBackupData {
   version: 1;
   exportedAt: string;
@@ -98,6 +136,7 @@ export interface ExportBackupData {
   mealLogs: MealLog[];
   workoutLogs: WorkoutLog[];
   weightLogs: WeightLog[];
+  waterLogs?: WaterLog[];
 }
 
 export const MEAL_LABELS: Record<MealType, string> = {

@@ -11,7 +11,6 @@ import {
   Trash2,
   UtensilsCrossed,
 } from 'lucide-react';
-import { MASTER_FOOD_CATALOG } from '../../data/masterFoodCatalog';
 import { todayString } from '../../lib/date';
 import { normalizeFoodCategory } from '../../lib/diet/foodCategory';
 import { useApp } from '../../store/AppContext';
@@ -29,6 +28,7 @@ import { OcrScannerModal } from './OcrScannerModal';
 export const FoodsPage: React.FC = () => {
   const {
     foods,
+    masterFoods,
     profile,
     foodsView,
     setFoodsView,
@@ -165,7 +165,7 @@ export const FoodsPage: React.FC = () => {
             }`}
           >
             <BookOpen className="h-4 w-4" />
-            食物热量总库 ({MASTER_FOOD_CATALOG.length})
+            食物热量总库 ({masterFoods.length})
             <span
               className={`rounded-full px-2 py-0.5 text-[10px] ${
                 foodsView === 'master'

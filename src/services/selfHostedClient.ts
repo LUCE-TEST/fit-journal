@@ -1,10 +1,14 @@
+import type { MasterFoodEntry } from '../data/masterFoodCatalog';
 import type {
+  DailyRecipePlan,
   DietFormula,
   ExportBackupData,
   FoodCategory,
   FoodItem,
+  MacroTargets,
   MealLog,
   UserProfile,
+  WaterLog,
   WeightLog,
   WorkoutLog,
 } from '../types/domain';
@@ -259,6 +263,19 @@ export async function resetWatchHeartRate(): Promise<{ ok: boolean }> {
   });
 }
 
+export async function requestDailyRecipePlan(payload: {
+  staples: Array<{ name: string; amountG: number }>;
+  meatEggs: Array<{ name: string; amountG: number }>;
+  vegetables: Array<{ name: string; amountG: number }>;
+  targets: MacroTargets;
+  riceWaterRatio: number;
+}): Promise<DailyRecipePlan> {
+  return apiRequest<DailyRecipePlan>('/api/diet/plan-recipes', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 export class SelfHostedRepository implements DataRepository {
   async loadAll(): Promise<AppDataSnapshot> {
     return apiRequest<AppDataSnapshot>('/api/snapshot');
@@ -360,6 +377,55 @@ export class SelfHostedRepository implements DataRepository {
     await apiRequest('/api/import', {
       method: 'POST',
       body: JSON.stringify(backup),
+    });
+  }
+
+  async createMasterFood(
+    input: Omit<MasterFoodEntry, 'id'>
+  ): Promise<MasterFoodEntry> {
+    return apiRequest<MasterFoodEntry>('/api/master-foods', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  }
+
+  async updateMasterFood(
+    id: string,
+    input: Partial<Omit<MasterFoodEntry, 'id'>>
+  ): Promise<MasterFoodEntry> {
+    return apiRequest<MasterFoodEntry>(
+      `/api/master-foods/${encodeURIComponent(id)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(input),
+      }
+    );
+  }
+
+  async deleteMasterFood(id: string): Promise<void> {
+    await apiRequest(`/api/master-foods/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async resetMasterFoods(): Promise<MasterFoodEntry[]> {
+    return apiRequest<MasterFoodEntry[]>('/api/master-foods/reset', {
+      method: 'POST',
+    });
+  }
+
+  async createWaterLog(
+    input: Omit<WaterLog, 'id' | 'createdAt'>
+  ): Promise<WaterLog> {
+    return apiRequest<WaterLog>('/api/water', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  }
+
+  async deleteWaterLog(id: string): Promise<void> {
+    await apiRequest(`/api/water/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
     });
   }
 }

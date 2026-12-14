@@ -11,18 +11,22 @@ import {
   verifyToken,
 } from './auth.mjs';
 import {
+  ensureMasterFoodsSeeded,
   generateUniquePairCode,
   getOrCreateWatchLink,
   getSnapshot,
   mapFood,
   mapFormula,
+  mapMasterFood,
   mapMeal,
   mapProfile,
   mapWatchLink,
+  mapWaterLog,
   mapWeight,
   mapWorkout,
   normalizeFoodCategoryServer,
   openDatabase,
+  resetMasterFoodsForUser,
   seedUserDefaults,
 } from './db.mjs';
 import {
@@ -30,6 +34,7 @@ import {
   maskApiKey,
   recognizeNutritionWithVision,
 } from './vision.mjs';
+import { generateDailyRecipePlan } from './recipePlanner.mjs';
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -407,11 +412,42 @@ export function createFitJournalServer({
                 Array.isArray(body.plannedFoodIds) ? body.plannedFoodIds : []
               )
             : latest.planned_food_ids;
+        const nextWaterGoalMl =
+          body.dailyWaterGoalMl !== undefined
+            ? Math.max(200, Math.round(Number(body.dailyWaterGoalMl)))
+            : Number(latest.daily_water_goal_ml ?? 2500);
+        const nextWaterCount =
+          body.dailyWaterCount !== undefined
+            ? Math.max(1, Math.min(24, Math.round(Number(body.dailyWaterCount))))
+            : Number(latest.daily_water_count ?? 8);
+        const nextWaterEnabled =
+          body.waterReminderEnabled !== undefined
+            ? body.waterReminderEnabled
+              ? 1
+              : 0
+            : Number(latest.water_reminder_enabled ?? 1);
+        const nextWaterStart =
+          body.waterStartTime !== undefined
+            ? String(body.waterStartTime)
+            : String(latest.water_start_time ?? '08:00');
+        const nextWaterEnd =
+          body.waterEndTime !== undefined
+            ? String(body.waterEndTime)
+            : String(latest.water_end_time ?? '21:30');
+        const nextWaterSchedule =
+          body.waterScheduleTimes !== undefined
+            ? JSON.stringify(
+                Array.isArray(body.waterScheduleTimes)
+                  ? body.waterScheduleTimes
+                  : []
+              )
+            : String(latest.water_schedule_times ?? '[]');
         const now = new Date().toISOString();
 
         db.prepare(`
           UPDATE profiles
-          SET current_weight_kg = ?, target_weight_kg = ?, active_formula_id = ?, daily_stair_goal_min = ?, planned_food_ids = ?, updated_at = ?
+          SET current_weight_kg = ?, target_weight_kg = ?, active_formula_id = ?, daily_stair_goal_min = ?, planned_food_ids = ?,
+              daily_water_goal_ml = ?, daily_water_count = ?, water_reminder_enabled = ?, water_start_time = ?, water_end_time = ?, water_schedule_times = ?, updated_at = ?
           WHERE user_id = ?
         `).run(
           nextWeight,
@@ -419,6 +455,12 @@ export function createFitJournalServer({
           nextFormulaId,
           nextGoalMin,
           nextPlanned,
+          nextWaterGoalMl,
+          nextWaterCount,
+          nextWaterEnabled,
+          nextWaterStart,
+          nextWaterEnd,
+          nextWaterSchedule,
           now,
           user.id
         );
@@ -436,9 +478,13 @@ export function createFitJournalServer({
         const body = await readJsonBody(req);
         const id = crypto.randomUUID();
         const now = new Date().toISOString();
+        const riceRatio =
+          body.riceWaterRatio !== undefined && Number(body.riceWaterRatio) > 0
+            ? Number(body.riceWaterRatio)
+            : 1.5;
         db.prepare(`
-          INSERT INTO diet_formulas (id, user_id, name, description, mode, carbs_expr, protein_expr, fat_expr, is_preset, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          INSERT INTO diet_formulas (id, user_id, name, description, mode, carbs_expr, protein_expr, fat_expr, rice_water_ratio, is_preset, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           id,
           user.id,
@@ -448,6 +494,7 @@ export function createFitJournalServer({
           String(body.carbsExpr || 'weight * 2.0'),
           String(body.proteinExpr || 'weight * 1.8'),
           String(body.fatExpr || 'weight * 0.7'),
+          riceRatio,
           body.isPreset ? 1 : 0,
           now
         );
@@ -473,7 +520,7 @@ export function createFitJournalServer({
           const body = await readJsonBody(req);
           db.prepare(`
             UPDATE diet_formulas
-            SET name = ?, description = ?, mode = ?, carbs_expr = ?, protein_expr = ?, fat_expr = ?, is_preset = ?
+            SET name = ?, description = ?, mode = ?, carbs_expr = ?, protein_expr = ?, fat_expr = ?, rice_water_ratio = ?, is_preset = ?
             WHERE id = ? AND user_id = ?
           `).run(
             body.name !== undefined ? String(body.name) : existing.name,
@@ -490,6 +537,9 @@ export function createFitJournalServer({
             body.fatExpr !== undefined
               ? String(body.fatExpr)
               : existing.fat_expr,
+            body.riceWaterRatio !== undefined && Number(body.riceWaterRatio) > 0
+              ? Number(body.riceWaterRatio)
+              : Number(existing.rice_water_ratio ?? 1.5),
             body.isPreset !== undefined ? (body.isPreset ? 1 : 0) : existing.is_preset,
             id,
             user.id
@@ -508,6 +558,182 @@ export function createFitJournalServer({
           sendJson(res, 200, { ok: true });
           return;
         }
+      }
+
+      if (urlPath === '/api/master-foods' && method === 'GET') {
+        const user = requireAuth(req, res);
+        if (!user) return;
+        ensureMasterFoodsSeeded(db, user.id);
+        const rows = db
+          .prepare('SELECT * FROM master_foods WHERE user_id = ? ORDER BY created_at ASC')
+          .all(user.id);
+        sendJson(res, 200, rows.map(mapMasterFood));
+        return;
+      }
+
+      if (urlPath === '/api/master-foods/reset' && method === 'POST') {
+        const user = requireAuth(req, res);
+        if (!user) return;
+        const list = resetMasterFoodsForUser(db, user.id);
+        sendJson(res, 200, list);
+        return;
+      }
+
+      if (urlPath === '/api/master-foods' && method === 'POST') {
+        const user = requireAuth(req, res);
+        if (!user) return;
+        const body = await readJsonBody(req);
+        const id = crypto.randomUUID();
+        const now = new Date().toISOString();
+        const category = normalizeFoodCategoryServer(body.category, body);
+        db.prepare(`
+          INSERT INTO master_foods (id, user_id, name, brand, category, basis_type, serving_size_g, calories_kcal, carbs_g, protein_g, fat_g, note, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          id,
+          user.id,
+          String(body.name || ''),
+          String(body.brand || ''),
+          category,
+          String(body.basisType || 'per_100g'),
+          body.servingSizeG !== null && body.servingSizeG !== undefined
+            ? Number(body.servingSizeG)
+            : 100,
+          Number(body.caloriesKcal || 0),
+          Number(body.carbsG || 0),
+          Number(body.proteinG || 0),
+          Number(body.fatG || 0),
+          String(body.note || ''),
+          now
+        );
+        const row = db
+          .prepare('SELECT * FROM master_foods WHERE id = ? AND user_id = ?')
+          .get(id, user.id);
+        sendJson(res, 201, mapMasterFood(row));
+        return;
+      }
+
+      if (urlPath.startsWith('/api/master-foods/')) {
+        const user = requireAuth(req, res);
+        if (!user) return;
+        const id = decodeURIComponent(urlPath.slice('/api/master-foods/'.length));
+        const existing = db
+          .prepare('SELECT * FROM master_foods WHERE id = ? AND user_id = ?')
+          .get(id, user.id);
+        if (!existing) {
+          sendJson(res, 404, { error: '未找到总库食物' });
+          return;
+        }
+        if (method === 'PUT') {
+          const body = await readJsonBody(req);
+          const nextCategory =
+            body.category !== undefined
+              ? normalizeFoodCategoryServer(body.category, {
+                  name: body.name ?? existing.name,
+                  carbsG: body.carbsG ?? existing.carbs_g,
+                  proteinG: body.proteinG ?? existing.protein_g,
+                  fatG: body.fatG ?? existing.fat_g,
+                })
+              : normalizeFoodCategoryServer(existing.category, existing);
+          db.prepare(`
+            UPDATE master_foods
+            SET name = ?, brand = ?, category = ?, basis_type = ?, serving_size_g = ?, calories_kcal = ?, carbs_g = ?, protein_g = ?, fat_g = ?, note = ?
+            WHERE id = ? AND user_id = ?
+          `).run(
+            body.name !== undefined ? String(body.name) : existing.name,
+            body.brand !== undefined ? String(body.brand) : existing.brand,
+            nextCategory,
+            body.basisType !== undefined
+              ? String(body.basisType)
+              : existing.basis_type,
+            body.servingSizeG !== undefined
+              ? body.servingSizeG === null
+                ? 100
+                : Number(body.servingSizeG)
+              : existing.serving_size_g,
+            body.caloriesKcal !== undefined
+              ? Number(body.caloriesKcal)
+              : existing.calories_kcal,
+            body.carbsG !== undefined ? Number(body.carbsG) : existing.carbs_g,
+            body.proteinG !== undefined
+              ? Number(body.proteinG)
+              : existing.protein_g,
+            body.fatG !== undefined ? Number(body.fatG) : existing.fat_g,
+            body.note !== undefined ? String(body.note) : existing.note,
+            id,
+            user.id
+          );
+          const updated = db
+            .prepare('SELECT * FROM master_foods WHERE id = ? AND user_id = ?')
+            .get(id, user.id);
+          sendJson(res, 200, mapMasterFood(updated));
+          return;
+        }
+        if (method === 'DELETE') {
+          db.prepare('DELETE FROM master_foods WHERE id = ? AND user_id = ?').run(
+            id,
+            user.id
+          );
+          sendJson(res, 200, { ok: true });
+          return;
+        }
+      }
+
+      if (urlPath === '/api/water' && method === 'POST') {
+        const user = requireAuth(req, res);
+        if (!user) return;
+        const body = await readJsonBody(req);
+        const id = crypto.randomUUID();
+        const now = new Date().toISOString();
+        const amountMl = Math.max(10, Math.min(3000, Math.round(Number(body.amountMl || 250))));
+        db.prepare(`
+          INSERT INTO water_logs (id, user_id, log_date, amount_ml, note, created_at)
+          VALUES (?, ?, ?, ?, ?, ?)
+        `).run(
+          id,
+          user.id,
+          String(body.logDate),
+          amountMl,
+          String(body.note || ''),
+          now
+        );
+        const row = db
+          .prepare('SELECT * FROM water_logs WHERE id = ? AND user_id = ?')
+          .get(id, user.id);
+        sendJson(res, 201, mapWaterLog(row));
+        return;
+      }
+
+      if (urlPath.startsWith('/api/water/') && method === 'DELETE') {
+        const user = requireAuth(req, res);
+        if (!user) return;
+        const id = decodeURIComponent(urlPath.slice('/api/water/'.length));
+        const info = db
+          .prepare('DELETE FROM water_logs WHERE id = ? AND user_id = ?')
+          .run(id, user.id);
+        if (info.changes === 0) {
+          sendJson(res, 404, { error: '未找到饮水记录' });
+          return;
+        }
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      if (urlPath === '/api/diet/plan-recipes' && method === 'POST') {
+        const user = requireAuth(req, res);
+        if (!user) return;
+        const body = await readJsonBody(req);
+        const visionConfig = resolveVisionConfig(db, user.id);
+        const result = await generateDailyRecipePlan({
+          staples: Array.isArray(body.staples) ? body.staples : [],
+          meatEggs: Array.isArray(body.meatEggs) ? body.meatEggs : [],
+          vegetables: Array.isArray(body.vegetables) ? body.vegetables : [],
+          targets: body.targets || {},
+          riceWaterRatio: body.riceWaterRatio ?? 1.5,
+          visionConfig,
+        });
+        sendJson(res, 200, result);
+        return;
       }
 
       if (urlPath === '/api/foods' && method === 'POST') {

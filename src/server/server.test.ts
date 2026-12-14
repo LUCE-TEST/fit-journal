@@ -430,6 +430,126 @@ describe('Self-Hosted SQLite Backend Integration', () => {
     const oldPoll = await api(srv.baseUrl, `/api/watch/poll?code=${pairCode}`);
     expect(oldPoll.status).toBe(404);
 
+    // 8. Master Food Catalog CRUD, Water Reminder & Logs, Rice Ratio, and AI 3-Meal Recipe Fallback
+    const masterList = await api(srv.baseUrl, '/api/master-foods', {}, tokenA);
+    expect(masterList.status).toBe(200);
+    expect(masterList.json.length).toBeGreaterThanOrEqual(83);
+
+    const createdMaster = await api(
+      srv.baseUrl,
+      '/api/master-foods',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          name: '自制低卡沙拉鸡肉卷',
+          brand: '自定义',
+          category: 'meat_egg',
+          basisType: 'per_100g',
+          caloriesKcal: 165,
+          carbsG: 12,
+          proteinG: 20,
+          fatG: 4,
+        }),
+      },
+      tokenA
+    );
+    expect(createdMaster.status).toBe(201);
+    const masterId = createdMaster.json.id as string;
+
+    const updatedMaster = await api(
+      srv.baseUrl,
+      `/api/master-foods/${encodeURIComponent(masterId)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ caloriesKcal: 175, proteinG: 22 }),
+      },
+      tokenA
+    );
+    expect(updatedMaster.status).toBe(200);
+    expect(updatedMaster.json.caloriesKcal).toBe(175);
+
+    const delMaster = await api(
+      srv.baseUrl,
+      `/api/master-foods/${encodeURIComponent(masterId)}`,
+      { method: 'DELETE' },
+      tokenA
+    );
+    expect(delMaster.status).toBe(200);
+
+    // Water profile settings + logs
+    const waterProf = await api(
+      srv.baseUrl,
+      '/api/profile',
+      {
+        method: 'PUT',
+        body: JSON.stringify({
+          dailyWaterGoalMl: 3000,
+          dailyWaterCount: 10,
+          waterReminderEnabled: true,
+          waterScheduleTimes: ['08:00', '10:00', '12:00'],
+        }),
+      },
+      tokenA
+    );
+    expect(waterProf.status).toBe(200);
+    expect(waterProf.json.dailyWaterGoalMl).toBe(3000);
+    expect(waterProf.json.dailyWaterCount).toBe(10);
+
+    const waterLogRes = await api(
+      srv.baseUrl,
+      '/api/water',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          logDate: '2026-12-14',
+          amountMl: 300,
+          note: '早起第一杯',
+        }),
+      },
+      tokenA
+    );
+    expect(waterLogRes.status).toBe(201);
+    expect(waterLogRes.json.amountMl).toBe(300);
+
+    // Formula riceWaterRatio
+    const riceFormula = await api(
+      srv.baseUrl,
+      '/api/formulas',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          name: '蒸米测试公式',
+          mode: 'multiplier',
+          carbsExpr: 'weight * 2.5',
+          proteinExpr: 'weight * 1.5',
+          fatExpr: 'weight * 0.8',
+          riceWaterRatio: 1.6,
+        }),
+      },
+      tokenA
+    );
+    expect(riceFormula.status).toBe(201);
+    expect(riceFormula.json.riceWaterRatio).toBe(1.6);
+
+    // AI 3-Meal Recipe Planner (graceful builtin fallback when unconfigured)
+    const recipeRes = await api(
+      srv.baseUrl,
+      '/api/diet/plan-recipes',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          staples: [{ name: '生大米（粳米）', amountG: 100 }],
+          meatEggs: [{ name: '鸡胸肉', amountG: 200 }],
+          vegetables: [{ name: '西兰花', amountG: 300 }],
+          riceWaterRatio: 1.5,
+        }),
+      },
+      tokenA
+    );
+    expect(recipeRes.status).toBe(200);
+    expect(recipeRes.json.meals).toHaveLength(3);
+    expect(JSON.stringify(recipeRes.json)).toContain('生米');
+
     await srv.close();
   });
 });

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ScanBarcode, Search } from 'lucide-react';
 import { Modal } from '../../components/Modal';
+import { calculateSteamedRice, isRawRiceFood } from '../../lib/diet/riceFormula';
 import { useApp } from '../../store/AppContext';
 import { BASIS_LABELS, MEAL_LABELS, type FoodItem, type MealType } from '../../types/domain';
 
@@ -19,7 +20,7 @@ export const AddMealModal: React.FC<AddMealModalProps> = ({
   initialMealType,
   initialFood = null,
 }) => {
-  const { foods, addMealLog, setActiveTab } = useApp();
+  const { foods, activeFormula, addMealLog, setActiveTab } = useApp();
   const [search, setSearch] = useState('');
   const [mealType, setMealType] = useState<MealType>(initialMealType);
   const [selectedFood, setSelectedFood] = useState<FoodItem | null>(initialFood);
@@ -285,6 +286,24 @@ export const AddMealModal: React.FC<AddMealModalProps> = ({
                 </div>
               </div>
             </div>
+
+            {selectedFood &&
+              isRawRiceFood(selectedFood) &&
+              Number(amountInput) > 0 && (() => {
+                const steamed = calculateSteamedRice(
+                  selectedFood.basisType === 'per_serving'
+                    ? (selectedFood.servingSizeG ?? 100) * Number(amountInput)
+                    : Number(amountInput),
+                  activeFormula?.riceWaterRatio ?? 1.5
+                );
+                return (
+                  <div className="rounded-2xl border border-[#C98A3E]/30 bg-[#FFFBF5] px-3.5 py-2.5 text-xs text-[#9F6824]">
+                    🍚 <strong>蒸米饭公式（系数 ×{steamed.ratio}，仅生米有效）：</strong>
+                    {steamed.rawRiceG}g 生米需加 <strong>{steamed.waterG}g</strong> 水，蒸出熟米饭参考重{' '}
+                    <strong>{steamed.cookedRiceG}g</strong>
+                  </div>
+                );
+              })()}
 
             <button
               type="submit"

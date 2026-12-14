@@ -3,12 +3,15 @@ import {
   BookOpenCheck,
   Check,
   Download,
+  Edit3,
+  Plus,
+  RotateCcw,
   Search,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
 import {
   MASTER_CATALOG_SOURCE,
-  MASTER_FOOD_CATALOG,
   QUICK_VEGETABLE_IDS,
   toFoodInput,
   type MasterFoodEntry,
@@ -19,7 +22,9 @@ import {
   BASIS_LABELS,
   FOOD_CATEGORY_LABELS,
   type FoodCategory,
+  type FoodItem,
 } from '../../types/domain';
+import { FoodFormModal } from './FoodFormModal';
 
 const CAT_BADGE_STYLE: Record<FoodCategory, string> = {
   staple: 'bg-[#C98A3E]/14 text-[#9F6824]',
@@ -27,17 +32,42 @@ const CAT_BADGE_STYLE: Record<FoodCategory, string> = {
   vegetable: 'bg-[#5C7C5E]/14 text-[#3F5D41]',
 };
 
+function toEditableFoodItem(entry: MasterFoodEntry): FoodItem {
+  return {
+    id: entry.id,
+    name: entry.name,
+    brand: entry.note ? `${entry.brand} · ${entry.note}` : entry.brand,
+    category: entry.category,
+    basisType: entry.basisType,
+    servingSizeG: entry.servingSizeG ?? 100,
+    caloriesKcal: entry.caloriesKcal,
+    carbsG: entry.carbsG,
+    proteinG: entry.proteinG,
+    fatG: entry.fatG,
+    source: 'manual',
+    rawOcrText: null,
+    createdAt: '',
+  };
+}
+
 export const MasterCatalogView: React.FC = () => {
   const {
     foods,
+    masterFoods,
     foodsCatalogCategory,
     setFoodsCatalogCategory,
     pullFoodsFromCatalog,
+    saveMasterFood,
+    deleteMasterFood,
+    resetMasterFoods,
   } = useApp();
 
   const [search, setSearch] = useState('');
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
   const [pulling, setPulling] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingEntry, setEditingEntry] = useState<MasterFoodEntry | null>(null);
 
   const existingNameSet = useMemo(
     () => new Set(foods.map((f) => f.name.trim().toLowerCase())),
@@ -55,17 +85,17 @@ export const MasterCatalogView: React.FC = () => {
     let staple = 0;
     let meat_egg = 0;
     let vegetable = 0;
-    for (const item of MASTER_FOOD_CATALOG) {
+    for (const item of masterFoods) {
       if (item.category === 'staple') staple++;
       else if (item.category === 'meat_egg') meat_egg++;
       else vegetable++;
     }
     return { staple, meat_egg, vegetable };
-  }, []);
+  }, [masterFoods]);
 
   const filteredEntries = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return MASTER_FOOD_CATALOG.filter((entry) => {
+    return masterFoods.filter((entry) => {
       if (
         foodsCatalogCategory !== 'all' &&
         entry.category !== foodsCatalogCategory
@@ -79,7 +109,7 @@ export const MasterCatalogView: React.FC = () => {
         (entry.note ?? '').toLowerCase().includes(q)
       );
     });
-  }, [foodsCatalogCategory, search]);
+  }, [foodsCatalogCategory, masterFoods, search]);
 
   const checkedSet = useMemo(() => new Set(checkedIds), [checkedIds]);
 
@@ -119,25 +149,60 @@ export const MasterCatalogView: React.FC = () => {
   };
 
   const handlePullQuickVeg = async () => {
-    const entries = MASTER_FOOD_CATALOG.filter((e) =>
-      (QUICK_VEGETABLE_IDS as readonly string[]).includes(e.id)
+    const quickNames = new Set(['西兰花', '生菜', '菠菜', '黄瓜', '番茄（西红柿）']);
+    const entries = masterFoods.filter(
+      (e) =>
+        (QUICK_VEGETABLE_IDS as readonly string[]).includes(e.id) ||
+        quickNames.has(e.name)
     );
     await handlePullBatch(entries);
   };
 
+  const handleSaveMaster = async (
+    input: Omit<FoodItem, 'id' | 'createdAt'>,
+    editId?: string
+  ) => {
+    await saveMasterFood(
+      {
+        name: input.name,
+        brand: input.brand,
+        category: input.category,
+        basisType: input.basisType,
+        servingSizeG: input.servingSizeG,
+        caloriesKcal: input.caloriesKcal,
+        carbsG: input.carbsG,
+        proteinG: input.proteinG,
+        fatG: input.fatG,
+        note: '',
+      },
+      editId
+    );
+  };
+
+  const handleResetDefault = async () => {
+    if (resetting) return;
+    setResetting(true);
+    try {
+      await resetMasterFoods();
+      setCheckedIds([]);
+    } finally {
+      setResetting(false);
+    }
+  };
+
   const selectedEntries = useMemo(
     () =>
-      MASTER_FOOD_CATALOG.filter(
+      masterFoods.filter(
         (e) =>
           checkedSet.has(e.id) &&
           !existingNameSet.has(e.name.trim().toLowerCase())
       ),
-    [checkedSet, existingNameSet]
+    [checkedSet, existingNameSet, masterFoods]
   );
 
   return (
     <div className="space-y-4">
-      {/* 权威数据来源说明 */}
+      {/* 权威数据来源说明 + 总库增改重置操作 */}
       <div className="flex flex-col gap-3 rounded-3xl border border-[#5C7C5E]/25 bg-[#F4F8F4] p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-3">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#5C7C5E] text-white">
@@ -145,25 +210,48 @@ export const MasterCatalogView: React.FC = () => {
           </div>
           <div>
             <div className="text-sm font-semibold text-[#2D2823]">
-              日常食物热量参考总库（{MASTER_FOOD_CATALOG.length} 项）
+              日常食物热量参考总库（{masterFoods.length} 项 · 支持增删改查）
             </div>
             <p className="mt-0.5 text-xs text-[#516652]">
-              数据来源：{MASTER_CATALOG_SOURCE}。勾选日常能买到的食物一键拉取到「我的饮食库」，即可参与按体重智能配餐。
+              初始数据来源：{MASTER_CATALOG_SOURCE}。你可以自由新增、编辑或删除总库条目，也可随时拉取到「我的饮食库」。
             </p>
           </div>
         </div>
 
-        {vegCountInMine === 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          {vegCountInMine === 0 && (
+            <button
+              type="button"
+              disabled={pulling}
+              onClick={() => void handlePullQuickVeg()}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#5C7C5E] px-3 py-2 text-xs font-medium text-white transition hover:bg-[#4E6B50] disabled:opacity-60"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              拉取常用 5 种蔬菜
+            </button>
+          )}
           <button
             type="button"
-            disabled={pulling}
-            onClick={() => void handlePullQuickVeg()}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#5C7C5E] px-3.5 py-2 text-xs font-medium text-white transition hover:bg-[#4E6B50] disabled:opacity-60"
+            onClick={() => {
+              setEditingEntry(null);
+              setFormOpen(true);
+            }}
+            className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#5C7C5E] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#4E6B50]"
           >
-            <Sparkles className="h-3.5 w-3.5" />
-            一键拉取 5 种常用减脂蔬菜
+            <Plus className="h-3.5 w-3.5" />
+            新增总库食物
           </button>
-        )}
+          <button
+            type="button"
+            disabled={resetting}
+            onClick={() => void handleResetDefault()}
+            title="恢复默认国标第6版 83 项总库"
+            className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#D4DFD4] bg-white px-3 py-2 text-xs font-medium text-[#7A7066] hover:text-[#2D2823] disabled:opacity-50"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            恢复默认总库
+          </button>
+        </div>
       </div>
 
       {/* 搜索与三分类筛选 */}
@@ -182,7 +270,7 @@ export const MasterCatalogView: React.FC = () => {
         <div className="inline-flex flex-wrap rounded-2xl border border-[#E8E0D5] bg-[#F3EDE4] p-1">
           {(
             [
-              { id: 'all', label: `全部 (${MASTER_FOOD_CATALOG.length})` },
+              { id: 'all', label: `全部 (${masterFoods.length})` },
               { id: 'staple', label: `主食类 (${catalogCounts.staple})` },
               { id: 'meat_egg', label: `肉蛋类 (${catalogCounts.meat_egg})` },
               { id: 'vegetable', label: `蔬菜类 (${catalogCounts.vegetable})` },
@@ -244,13 +332,21 @@ export const MasterCatalogView: React.FC = () => {
           <p className="text-sm font-medium text-[#2D2823]">
             总库中未找到匹配「{search}」的食物
           </p>
-          <p className="mt-1 text-xs text-[#7A7066]">
-            若为成品包装食品，也可直接点击右上角「OCR 扫包装袋」或「手动录入」添加到我的饮食库
-          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setEditingEntry(null);
+              setFormOpen(true);
+            }}
+            className="mt-3 inline-flex items-center gap-1 rounded-xl bg-[#5C7C5E] px-4 py-2 text-xs font-medium text-white hover:bg-[#4E6B50]"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            直接新增到食物热量总库
+          </button>
         </div>
       ) : (
         <>
-          {/* 桌面端：热量表 */}
+          {/* 桌面端：热量表（含编辑与删除） */}
           <div className="hidden overflow-hidden rounded-3xl border border-[#E8E0D5] bg-white shadow-2xs md:block">
             <table className="w-full border-collapse text-left text-sm">
               <thead>
@@ -268,7 +364,7 @@ export const MasterCatalogView: React.FC = () => {
                   <th className="px-3 py-3 text-right text-[#8C7A6B]">
                     脂肪 (g)
                   </th>
-                  <th className="px-4 py-3 text-right">操作</th>
+                  <th className="px-4 py-3 text-right">操作（拉取 / 改 / 删）</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E8E0D5]/70">
@@ -329,23 +425,47 @@ export const MasterCatalogView: React.FC = () => {
                       <td className="px-3 py-3 text-right font-medium text-[#2D2823]">
                         {entry.fatG}
                       </td>
-                      <td className="px-4 py-3 text-right">
-                        {alreadyInMine ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-[#5C7C5E]/12 px-2.5 py-1 text-xs font-medium text-[#3F5D41]">
-                            <Check className="h-3.5 w-3.5" />
-                            已在我的库
-                          </span>
-                        ) : (
+                      <td className="px-4 py-3">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {alreadyInMine ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#5C7C5E]/12 px-2.5 py-1 text-xs font-medium text-[#3F5D41]">
+                              <Check className="h-3.5 w-3.5" />
+                              已在我的库
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={pulling}
+                              onClick={() => void handlePullBatch([entry])}
+                              className="inline-flex items-center gap-1 rounded-xl border border-[#5C7C5E]/40 bg-white px-2.5 py-1 text-xs font-medium text-[#5C7C5E] transition hover:bg-[#5C7C5E] hover:text-white disabled:opacity-50"
+                            >
+                              <Download className="h-3 w-3" />
+                              拉取
+                            </button>
+                          )}
+
                           <button
                             type="button"
-                            disabled={pulling}
-                            onClick={() => void handlePullBatch([entry])}
-                            className="inline-flex items-center gap-1 rounded-xl border border-[#5C7C5E]/40 bg-white px-3 py-1 text-xs font-medium text-[#5C7C5E] transition hover:bg-[#5C7C5E] hover:text-white disabled:opacity-50"
+                            onClick={() => {
+                              setEditingEntry(entry);
+                              setFormOpen(true);
+                            }}
+                            aria-label={`编辑 ${entry.name}`}
+                            title="修改总库条目"
+                            className="rounded-xl p-1.5 text-[#7A7066] hover:bg-[#F3EDE4] hover:text-[#2D2823]"
                           >
-                            <Download className="h-3 w-3" />
-                            拉取
+                            <Edit3 className="h-4 w-4" />
                           </button>
-                        )}
+                          <button
+                            type="button"
+                            onClick={() => void deleteMasterFood(entry.id)}
+                            aria-label={`删除 ${entry.name}`}
+                            title="从总库删除"
+                            className="rounded-xl p-1.5 text-[#7A7066] hover:bg-[#FDF2EE] hover:text-[#B85D43]"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -405,29 +525,50 @@ export const MasterCatalogView: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="mt-3 flex items-center justify-between gap-2 rounded-2xl bg-[#F8F5F0] px-3 py-2 text-xs">
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#F8F5F0] px-3 py-2 text-xs">
                     <span>
                       碳 <strong className="text-[#C98A3E]">{entry.carbsG}g</strong>{' '}
                       · 蛋 <strong className="text-[#B85D43]">{entry.proteinG}g</strong>{' '}
                       · 脂 <strong className="text-[#8C7A6B]">{entry.fatG}g</strong>
                     </span>
 
-                    {alreadyInMine ? (
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#5C7C5E]/15 px-2.5 py-1 text-[11px] font-medium text-[#3F5D41]">
-                        <Check className="h-3 w-3" />
-                        已在库中
-                      </span>
-                    ) : (
+                    <div className="flex items-center gap-1">
+                      {alreadyInMine ? (
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#5C7C5E]/15 px-2.5 py-1 text-[11px] font-medium text-[#3F5D41]">
+                          <Check className="h-3 w-3" />
+                          已在库中
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={pulling}
+                          onClick={() => void handlePullBatch([entry])}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#5C7C5E] px-2.5 py-1 text-[11px] font-medium text-white"
+                        >
+                          <Download className="h-3 w-3" />
+                          拉取
+                        </button>
+                      )}
                       <button
                         type="button"
-                        disabled={pulling}
-                        onClick={() => void handlePullBatch([entry])}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#5C7C5E] px-2.5 py-1 text-[11px] font-medium text-white"
+                        onClick={() => {
+                          setEditingEntry(entry);
+                          setFormOpen(true);
+                        }}
+                        aria-label={`编辑 ${entry.name}`}
+                        className="rounded-xl p-1.5 text-[#7A7066] hover:bg-white hover:text-[#2D2823]"
                       >
-                        <Download className="h-3 w-3" />
-                        拉取
+                        <Edit3 className="h-3.5 w-3.5" />
                       </button>
-                    )}
+                      <button
+                        type="button"
+                        onClick={() => void deleteMasterFood(entry.id)}
+                        aria-label={`删除 ${entry.name}`}
+                        className="rounded-xl p-1.5 text-[#7A7066] hover:bg-white hover:text-[#B85D43]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               );
@@ -435,6 +576,18 @@ export const MasterCatalogView: React.FC = () => {
           </div>
         </>
       )}
+
+      <FoodFormModal
+        open={formOpen}
+        onClose={() => setFormOpen(false)}
+        editingFood={editingEntry ? toEditableFoodItem(editingEntry) : null}
+        titleOverride={
+          editingEntry ? '修改总库食物营养数据' : '新增食物到热量总库'
+        }
+        subtitleOverride="修改后将同步保存到你的账号，并可随时拉取到个人饮食库"
+        submitLabelOverride={editingEntry ? '保存总库修改' : '添加到食物热量总库'}
+        onSaveOverride={handleSaveMaster}
+      />
     </div>
   );
 };

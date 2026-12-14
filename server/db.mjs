@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { DEFAULT_MASTER_FOODS } from './masterFoodsSeed.mjs';
 
 const DEFAULT_FORMULAS = [
   {
@@ -325,7 +326,55 @@ export function openDatabase(dataDir) {
       last_heartbeat_at TEXT,
       updated_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS master_foods (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      brand TEXT NOT NULL DEFAULT '',
+      category TEXT NOT NULL DEFAULT 'staple',
+      basis_type TEXT NOT NULL DEFAULT 'per_100g',
+      serving_size_g REAL,
+      calories_kcal REAL NOT NULL DEFAULT 0,
+      carbs_g REAL NOT NULL DEFAULT 0,
+      protein_g REAL NOT NULL DEFAULT 0,
+      fat_g REAL NOT NULL DEFAULT 0,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_master_foods_user ON master_foods(user_id);
+
+    CREATE TABLE IF NOT EXISTS water_logs (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      log_date TEXT NOT NULL,
+      amount_ml INTEGER NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_water_user_date ON water_logs(user_id, log_date);
   `);
+
+  // 平滑迁移既有数据库：为 profiles 补充饮水目标/提醒字段及总库初始化标志
+  const profileCols = db.prepare('PRAGMA table_info(profiles)').all();
+  const addProfileCol = (name, ddl) => {
+    if (!profileCols.some((c) => c.name === name)) {
+      db.exec(`ALTER TABLE profiles ADD COLUMN ${ddl};`);
+    }
+  };
+  addProfileCol('daily_water_goal_ml', 'daily_water_goal_ml INTEGER NOT NULL DEFAULT 2500');
+  addProfileCol('daily_water_count', 'daily_water_count INTEGER NOT NULL DEFAULT 8');
+  addProfileCol('water_reminder_enabled', 'water_reminder_enabled INTEGER NOT NULL DEFAULT 1');
+  addProfileCol('water_start_time', "water_start_time TEXT NOT NULL DEFAULT '08:00'");
+  addProfileCol('water_end_time', "water_end_time TEXT NOT NULL DEFAULT '21:30'");
+  addProfileCol('water_schedule_times', "water_schedule_times TEXT NOT NULL DEFAULT '[]'");
+  addProfileCol('master_foods_seeded', 'master_foods_seeded INTEGER NOT NULL DEFAULT 0');
+
+  // 平滑迁移既有数据库：为 diet_formulas 补充蒸米饭系数（仅生米生效）
+  const formulaCols = db.prepare('PRAGMA table_info(diet_formulas)').all();
+  if (!formulaCols.some((c) => c.name === 'rice_water_ratio')) {
+    db.exec('ALTER TABLE diet_formulas ADD COLUMN rice_water_ratio REAL NOT NULL DEFAULT 1.5;');
+  }
 
   // 平滑迁移既有数据库：为 foods 表补充 category 字段并智能回填
   const foodCols = db.prepare('PRAGMA table_info(foods)').all();
@@ -421,6 +470,15 @@ export function mapProfile(row) {
   } catch {
     planned = [];
   }
+  let waterSchedule = [];
+  try {
+    const parsed = JSON.parse(row.water_schedule_times || '[]');
+    if (Array.isArray(parsed)) {
+      waterSchedule = parsed.filter((x) => typeof x === 'string');
+    }
+  } catch {
+    waterSchedule = [];
+  }
   return {
     id: row.user_id,
     currentWeightKg: Number(row.current_weight_kg),
@@ -428,6 +486,12 @@ export function mapProfile(row) {
     activeFormulaId: row.active_formula_id ?? null,
     dailyStairGoalMin: Number(row.daily_stair_goal_min ?? 30),
     plannedFoodIds: planned,
+    dailyWaterGoalMl: Number(row.daily_water_goal_ml ?? 2500),
+    dailyWaterCount: Number(row.daily_water_count ?? 8),
+    waterReminderEnabled: Boolean(row.water_reminder_enabled ?? 1),
+    waterStartTime: row.water_start_time ?? '08:00',
+    waterEndTime: row.water_end_time ?? '21:30',
+    waterScheduleTimes: waterSchedule,
     updatedAt: row.updated_at,
   };
 }
@@ -441,6 +505,7 @@ export function mapFormula(row) {
     carbsExpr: row.carbs_expr,
     proteinExpr: row.protein_expr,
     fatExpr: row.fat_expr,
+    riceWaterRatio: Number(row.rice_water_ratio ?? 1.5),
     isPreset: Boolean(row.is_preset),
     createdAt: row.created_at,
   };
@@ -590,6 +655,80 @@ export function mapWeight(row) {
   };
 }
 
+export function mapWaterLog(row) {
+  return {
+    id: row.id,
+    logDate: row.log_date,
+    amountMl: Number(row.amount_ml),
+    note: row.note ?? '',
+    createdAt: row.created_at,
+  };
+}
+
+export function mapMasterFood(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    brand: row.brand ?? '',
+    category: normalizeFoodCategoryServer(row.category, row),
+    basisType: row.basis_type || 'per_100g',
+    servingSizeG: row.serving_size_g !== null ? Number(row.serving_size_g) : 100,
+    caloriesKcal: Number(row.calories_kcal),
+    carbsG: Number(row.carbs_g),
+    proteinG: Number(row.protein_g),
+    fatG: Number(row.fat_g),
+    note: row.note ?? '',
+    createdAt: row.created_at,
+  };
+}
+
+export function ensureMasterFoodsSeeded(db, userId) {
+  const profileRow = db
+    .prepare('SELECT master_foods_seeded FROM profiles WHERE user_id = ?')
+    .get(userId);
+  if (!profileRow || profileRow.master_foods_seeded) return;
+
+  const existingCount = db
+    .prepare('SELECT COUNT(*) AS cnt FROM master_foods WHERE user_id = ?')
+    .get(userId);
+
+  if (!existingCount || Number(existingCount.cnt) === 0) {
+    const now = new Date().toISOString();
+    const insertStmt = db.prepare(`
+      INSERT INTO master_foods (id, user_id, name, brand, category, basis_type, serving_size_g, calories_kcal, carbs_g, protein_g, fat_g, note, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    for (const item of DEFAULT_MASTER_FOODS) {
+      insertStmt.run(
+        crypto.randomUUID(),
+        userId,
+        item.name,
+        item.brand || '',
+        item.category,
+        item.basisType || 'per_100g',
+        item.servingSizeG ?? 100,
+        Number(item.caloriesKcal || 0),
+        Number(item.carbsG || 0),
+        Number(item.proteinG || 0),
+        Number(item.fatG || 0),
+        item.note || '',
+        now
+      );
+    }
+  }
+  db.prepare('UPDATE profiles SET master_foods_seeded = 1 WHERE user_id = ?').run(userId);
+}
+
+export function resetMasterFoodsForUser(db, userId) {
+  db.prepare('DELETE FROM master_foods WHERE user_id = ?').run(userId);
+  db.prepare('UPDATE profiles SET master_foods_seeded = 0 WHERE user_id = ?').run(userId);
+  ensureMasterFoodsSeeded(db, userId);
+  return db
+    .prepare('SELECT * FROM master_foods WHERE user_id = ? ORDER BY created_at DESC')
+    .all(userId)
+    .map(mapMasterFood);
+}
+
 export function getSnapshot(db, userId) {
   let profileRow = db
     .prepare('SELECT * FROM profiles WHERE user_id = ?')
@@ -600,6 +739,8 @@ export function getSnapshot(db, userId) {
       .prepare('SELECT * FROM profiles WHERE user_id = ?')
       .get(userId);
   }
+  ensureMasterFoodsSeeded(db, userId);
+  profileRow = db.prepare('SELECT * FROM profiles WHERE user_id = ?').get(userId);
 
   const formulas = db
     .prepare('SELECT * FROM diet_formulas WHERE user_id = ? ORDER BY created_at DESC')
@@ -610,6 +751,11 @@ export function getSnapshot(db, userId) {
     .prepare('SELECT * FROM foods WHERE user_id = ? ORDER BY created_at DESC')
     .all(userId)
     .map(mapFood);
+
+  const masterFoods = db
+    .prepare('SELECT * FROM master_foods WHERE user_id = ? ORDER BY created_at ASC')
+    .all(userId)
+    .map(mapMasterFood);
 
   const mealLogs = db
     .prepare('SELECT * FROM meal_logs WHERE user_id = ? ORDER BY created_at DESC')
@@ -626,12 +772,19 @@ export function getSnapshot(db, userId) {
     .all(userId)
     .map(mapWeight);
 
+  const waterLogs = db
+    .prepare('SELECT * FROM water_logs WHERE user_id = ? ORDER BY created_at DESC')
+    .all(userId)
+    .map(mapWaterLog);
+
   return {
     profile: mapProfile(profileRow),
     formulas,
     foods,
+    masterFoods,
     mealLogs,
     workoutLogs,
     weightLogs,
+    waterLogs,
   };
 }

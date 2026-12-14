@@ -3,6 +3,7 @@ import {
   Activity,
   BarChart3,
   Cloud,
+  Droplets,
   Footprints,
   HardDrive,
   RefreshCw,
@@ -20,6 +21,7 @@ const NAV_ITEMS: Array<{
 }> = [
   { id: 'diet', label: '今日饮食', sub: '体重公式与摄入', icon: Utensils },
   { id: 'foods', label: '食物热量库', sub: '包装袋 OCR 录入', icon: ScanBarcode },
+  { id: 'water', label: '喝水提醒', sub: '饮水目标与推送', icon: Droplets },
   { id: 'workout', label: '爬楼梯锻炼', sub: '每日 30 分钟计时', icon: Footprints },
   { id: 'analytics', label: '统计分析', sub: '体重趋势与归因', icon: BarChart3 },
 ];
@@ -190,12 +192,12 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         </div>
       </main>
 
-      {/* 手机端底部 4 Tab 导航栏 */}
+      {/* 手机端底部 5 Tab 导航栏 */}
       <nav
         aria-label="主导航"
         className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E8E0D5] bg-[#FFFFFF]/95 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1.5 backdrop-blur-md lg:hidden"
       >
-        <div className="mx-auto grid max-w-md grid-cols-4 gap-1">
+        <div className="mx-auto grid max-w-md grid-cols-5 gap-1">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -214,9 +216,11 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                     ? '饮食'
                     : item.id === 'foods'
                       ? '食物库'
-                      : item.id === 'workout'
-                        ? '爬楼梯'
-                        : '统计'}
+                      : item.id === 'water'
+                        ? '喝水'
+                        : item.id === 'workout'
+                          ? '爬楼梯'
+                          : '统计'}
                 </span>
               </button>
             );

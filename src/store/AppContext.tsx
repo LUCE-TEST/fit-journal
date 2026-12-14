@@ -30,6 +30,10 @@ import {
   type SelfHostedUser,
 } from '../services/selfHostedClient';
 import { isSupabaseConfigured, supabase } from '../services/supabaseClient';
+import {
+  MASTER_FOOD_CATALOG,
+  type MasterFoodEntry,
+} from '../data/masterFoodCatalog';
 import type {
   DietFormula,
   ExportBackupData,
@@ -37,10 +41,12 @@ import type {
   FoodItem,
   MacroTargets,
   MealLog,
+  UserProfile,
+  WaterLog,
   WorkoutLog,
 } from '../types/domain';
 
-export type ActiveTab = 'diet' | 'foods' | 'workout' | 'analytics';
+export type ActiveTab = 'diet' | 'foods' | 'water' | 'workout' | 'analytics';
 export type FoodsViewMode = 'mine' | 'master';
 export type DietPlanSourceMode = 'smart' | 'marked';
 
@@ -99,6 +105,15 @@ interface AppContextValue extends AppDataSnapshot {
     items: Omit<FoodItem, 'id' | 'createdAt'>[]
   ) => Promise<number>;
   deleteFood: (id: string) => Promise<void>;
+  saveMasterFood: (
+    input: Omit<MasterFoodEntry, 'id'>,
+    editId?: string
+  ) => Promise<MasterFoodEntry>;
+  deleteMasterFood: (id: string) => Promise<void>;
+  resetMasterFoods: () => Promise<void>;
+  updateWaterSettings: (patch: Partial<UserProfile>) => Promise<void>;
+  addWaterLog: (amountMl: number, logDate?: string, note?: string) => Promise<WaterLog>;
+  deleteWaterLog: (id: string) => Promise<void>;
   togglePlannedFood: (foodId: string) => Promise<void>;
   setPlannedFoods: (foodIds: string[]) => Promise<void>;
   clearPlannedFoods: () => Promise<void>;
@@ -182,9 +197,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     profile: createStarterProfile(),
     formulas: createStarterFormulas(),
     foods: createStarterFoods(),
+    masterFoods: [...MASTER_FOOD_CATALOG],
     mealLogs: [],
     workoutLogs: [],
     weightLogs: [],
+    waterLogs: [],
   }));
 
   const showToast = useCallback(
@@ -507,6 +524,96 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     [repo, showToast, snapshot.profile.plannedFoodIds]
   );
 
+  const saveMasterFood = useCallback(
+    async (
+      input: Omit<MasterFoodEntry, 'id'>,
+      editId?: string
+    ): Promise<MasterFoodEntry> => {
+      if (editId) {
+        const updated = await repo.updateMasterFood(editId, input);
+        setSnapshot((prev) => ({
+          ...prev,
+          masterFoods: prev.masterFoods.map((f) =>
+            f.id === editId ? updated : f
+          ),
+        }));
+        showToast(`已更新总库食物「${updated.name}」`);
+        return updated;
+      }
+      const created = await repo.createMasterFood(input);
+      setSnapshot((prev) => ({
+        ...prev,
+        masterFoods: [created, ...prev.masterFoods],
+      }));
+      showToast(`已添加到总库：${created.name}`);
+      return created;
+    },
+    [repo, showToast]
+  );
+
+  const deleteMasterFood = useCallback(
+    async (id: string) => {
+      await repo.deleteMasterFood(id);
+      setSnapshot((prev) => ({
+        ...prev,
+        masterFoods: prev.masterFoods.filter((f) => f.id !== id),
+      }));
+      showToast('已从热量总库删除', 'info');
+    },
+    [repo, showToast]
+  );
+
+  const resetMasterFoods = useCallback(async () => {
+    const list = await repo.resetMasterFoods();
+    setSnapshot((prev) => ({
+      ...prev,
+      masterFoods: list,
+    }));
+    showToast(`已恢复默认标准热量总库（${list.length} 项）`);
+  }, [repo, showToast]);
+
+  const updateWaterSettings = useCallback(
+    async (patch: Partial<UserProfile>) => {
+      const nextProfile = await repo.saveProfile(patch);
+      setSnapshot((prev) => ({ ...prev, profile: nextProfile }));
+      showToast('已保存喝水目标与提醒设置');
+    },
+    [repo, showToast]
+  );
+
+  const addWaterLog = useCallback(
+    async (
+      amountMl: number,
+      logDate: string = todayString(),
+      note = ''
+    ): Promise<WaterLog> => {
+      const created = await repo.createWaterLog({
+        logDate,
+        amountMl: Math.max(10, Math.round(amountMl)),
+        note,
+      });
+      setSnapshot((prev) => ({
+        ...prev,
+        waterLogs: [created, ...prev.waterLogs],
+      }));
+      showToast(`💧 已喝水 +${created.amountMl} mL`);
+      return created;
+    },
+    [repo, showToast]
+  );
+
+  const deleteWaterLog = useCallback(
+    async (id: string) => {
+      await repo.deleteWaterLog(id);
+      setSnapshot((prev) => ({
+        ...prev,
+        waterLogs: prev.waterLogs.filter((w) => w.id !== id),
+      }));
+      showToast('已删除饮水记录', 'info');
+    },
+    [repo, showToast]
+  );
+
   const setPlannedFoods = useCallback(
     async (foodIds: string[]) => {
       const unique = Array.from(new Set(foodIds));
@@ -745,6 +852,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     saveFood,
     pullFoodsFromCatalog,
     deleteFood,
+    saveMasterFood,
+    deleteMasterFood,
+    resetMasterFoods,
+    updateWaterSettings,
+    addWaterLog,
+    deleteWaterLog,
     togglePlannedFood,
     setPlannedFoods,
     clearPlannedFoods,

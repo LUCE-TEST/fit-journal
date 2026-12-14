@@ -14,12 +14,23 @@ interface FoodFormModalProps {
   open: boolean;
   onClose: () => void;
   editingFood?: FoodItem | null;
+  titleOverride?: string;
+  subtitleOverride?: string;
+  submitLabelOverride?: string;
+  onSaveOverride?: (
+    input: Omit<FoodItem, 'id' | 'createdAt'>,
+    editId?: string
+  ) => Promise<void>;
 }
 
 export const FoodFormModal: React.FC<FoodFormModalProps> = ({
   open,
   onClose,
   editingFood = null,
+  titleOverride,
+  subtitleOverride,
+  submitLabelOverride,
+  onSaveOverride,
 }) => {
   const { saveFood, showToast } = useApp();
 
@@ -104,25 +115,28 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
           ? Math.max(0, Number(caloriesKcal) || 0)
           : Math.round(c * 4 + p * 4 + f * 9);
 
-      await saveFood(
-        {
-          name: name.trim(),
-          brand: brand.trim(),
-          category,
-          basisType,
-          servingSizeG:
-            basisType === 'per_serving'
-              ? Math.max(1, Number(servingSizeG) || 100)
-              : 100,
-          caloriesKcal: kcal,
-          carbsG: c,
-          proteinG: p,
-          fatG: f,
-          source: editingFood?.source ?? 'manual',
-          rawOcrText: editingFood?.rawOcrText ?? null,
-        },
-        editingFood?.id
-      );
+      const payload = {
+        name: name.trim(),
+        brand: brand.trim(),
+        category,
+        basisType,
+        servingSizeG:
+          basisType === 'per_serving'
+            ? Math.max(1, Number(servingSizeG) || 100)
+            : 100,
+        caloriesKcal: kcal,
+        carbsG: c,
+        proteinG: p,
+        fatG: f,
+        source: editingFood?.source ?? ('manual' as const),
+        rawOcrText: editingFood?.rawOcrText ?? null,
+      };
+
+      if (onSaveOverride) {
+        await onSaveOverride(payload, editingFood?.id);
+      } else {
+        await saveFood(payload, editingFood?.id);
+      }
       onClose();
     } finally {
       setSaving(false);
@@ -133,8 +147,11 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
     <Modal
       open={open}
       onClose={onClose}
-      title={editingFood ? '编辑食物营养数据' : '手动添加食物'}
-      subtitle="维护食物分类与碳水、蛋白质、脂肪、热量，供智能配餐与饮食打卡调用"
+      title={titleOverride ?? (editingFood ? '编辑食物营养数据' : '手动添加食物')}
+      subtitle={
+        subtitleOverride ??
+        '维护食物分类与碳水、蛋白质、脂肪、热量，供智能配餐与饮食打卡调用'
+      }
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-2">
@@ -308,7 +325,7 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
           disabled={saving}
           className="w-full rounded-xl bg-[#5C7C5E] py-3 text-sm font-medium text-white transition hover:bg-[#4E6B50] disabled:opacity-60"
         >
-          {saving ? '保存中...' : '保存到食物库'}
+          {saving ? '保存中...' : (submitLabelOverride ?? '保存到食物库')}
         </button>
       </form>
     </Modal>

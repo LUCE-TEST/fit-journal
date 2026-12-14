@@ -40,6 +40,7 @@ export const FormulaModal: React.FC<FormulaModalProps> = ({ open, onClose }) => 
   const [carbsExpr, setCarbsExpr] = useState('weight * 2.0');
   const [proteinExpr, setProteinExpr] = useState('weight * 1.8');
   const [fatExpr, setFatExpr] = useState('weight * 0.7');
+  const [riceWaterRatio, setRiceWaterRatio] = useState('1.5');
   const [focusedField, setFocusedField] = useState<'carbs' | 'protein' | 'fat'>(
     'carbs'
   );
@@ -63,6 +64,7 @@ export const FormulaModal: React.FC<FormulaModalProps> = ({ open, onClose }) => 
     setCarbsExpr('weight * 2.0');
     setProteinExpr('weight * 1.8');
     setFatExpr('weight * 0.7');
+    setRiceWaterRatio('1.5');
     setShowEditor(true);
   };
 
@@ -85,6 +87,7 @@ export const FormulaModal: React.FC<FormulaModalProps> = ({ open, onClose }) => 
     setCarbsExpr(f.carbsExpr);
     setProteinExpr(f.proteinExpr);
     setFatExpr(f.fatExpr);
+    setRiceWaterRatio(String(f.riceWaterRatio ?? 1.5));
     setShowEditor(true);
   };
 
@@ -137,6 +140,7 @@ export const FormulaModal: React.FC<FormulaModalProps> = ({ open, onClose }) => 
     }
     setSaving(true);
     try {
+      const parsedRiceRatio = Number(riceWaterRatio);
       await saveFormula(
         {
           name: name.trim(),
@@ -145,6 +149,10 @@ export const FormulaModal: React.FC<FormulaModalProps> = ({ open, onClose }) => 
           carbsExpr: effectiveCarbsExpr.trim(),
           proteinExpr: effectiveProteinExpr.trim(),
           fatExpr: effectiveFatExpr.trim(),
+          riceWaterRatio:
+            Number.isFinite(parsedRiceRatio) && parsedRiceRatio > 0
+              ? Math.round(parsedRiceRatio * 100) / 100
+              : 1.5,
           isPreset: false,
         },
         editingId ?? undefined
@@ -222,6 +230,9 @@ export const FormulaModal: React.FC<FormulaModalProps> = ({ open, onClose }) => 
                         <span>碳水: {f.carbsExpr}</span>
                         <span>· 蛋白: {f.proteinExpr}</span>
                         <span>· 脂肪: {f.fatExpr}</span>
+                        <span className="text-[#9F6824]">
+                          · 蒸生米: ×{f.riceWaterRatio ?? 1.5}
+                        </span>
                       </div>
                     </div>
 
@@ -431,6 +442,41 @@ export const FormulaModal: React.FC<FormulaModalProps> = ({ open, onClose }) => 
               </div>
             </div>
           )}
+
+          {/* 蒸米饭加水/熟重系数（仅对生米饭生效） */}
+          <div className="rounded-2xl border border-[#C98A3E]/30 bg-[#FFFBF5] p-3.5">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <label className="block text-xs font-semibold text-[#9F6824]">
+                  🍚 蒸米饭公式系数（仅对生米饭有效，对其他食物无效）
+                </label>
+                <p className="mt-0.5 text-[11px] text-[#7A7066]">
+                  公式：生米饭 × {Number(riceWaterRatio) > 0 ? riceWaterRatio : '1.5'} = 需加水量 / 熟米饭重（例：100g 生米需加{' '}
+                  <strong>
+                    {Math.round(
+                      100 *
+                        (Number(riceWaterRatio) > 0
+                          ? Number(riceWaterRatio)
+                          : 1.5) *
+                        10
+                    ) / 10}
+                    g
+                  </strong>{' '}
+                  水）
+                </p>
+              </div>
+              <input
+                type="number"
+                step="0.1"
+                min="0.5"
+                max="5"
+                value={riceWaterRatio}
+                onChange={(e) => setRiceWaterRatio(e.target.value)}
+                aria-label="蒸米饭系数"
+                className="w-24 rounded-xl border border-[#C98A3E]/40 bg-white px-3 py-1.5 text-sm font-semibold text-[#2D2823] outline-none focus:border-[#C98A3E]"
+              />
+            </div>
+          </div>
 
           {/* 实时试算预览卡 */}
           <div className="rounded-2xl border border-[#E8E0D5] bg-[#F3EDE4]/70 p-3.5">

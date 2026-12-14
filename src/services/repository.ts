@@ -1,3 +1,4 @@
+import { MASTER_FOOD_CATALOG, type MasterFoodEntry } from '../data/masterFoodCatalog';
 import { normalizeFoodCategory } from '../lib/diet/foodCategory';
 import { DEFAULT_FORMULA_PRESETS } from '../lib/formula/evaluator';
 import type {
@@ -6,6 +7,7 @@ import type {
   FoodItem,
   MealLog,
   UserProfile,
+  WaterLog,
   WeightLog,
   WorkoutLog,
 } from '../types/domain';
@@ -21,9 +23,11 @@ export interface AppDataSnapshot {
   profile: UserProfile;
   formulas: DietFormula[];
   foods: FoodItem[];
+  masterFoods: MasterFoodEntry[];
   mealLogs: MealLog[];
   workoutLogs: WorkoutLog[];
   weightLogs: WeightLog[];
+  waterLogs: WaterLog[];
 }
 
 export interface DataRepository {
@@ -43,6 +47,15 @@ export interface DataRepository {
     input: Partial<Omit<FoodItem, 'id' | 'createdAt'>>
   ): Promise<FoodItem>;
   deleteFood(id: string): Promise<void>;
+  createMasterFood(
+    input: Omit<MasterFoodEntry, 'id'>
+  ): Promise<MasterFoodEntry>;
+  updateMasterFood(
+    id: string,
+    input: Partial<Omit<MasterFoodEntry, 'id'>>
+  ): Promise<MasterFoodEntry>;
+  deleteMasterFood(id: string): Promise<void>;
+  resetMasterFoods(): Promise<MasterFoodEntry[]>;
   createMealLog(input: Omit<MealLog, 'id' | 'createdAt'>): Promise<MealLog>;
   deleteMealLog(id: string): Promise<void>;
   createWorkoutLog(
@@ -52,6 +65,10 @@ export interface DataRepository {
   upsertWeightLog(
     input: Omit<WeightLog, 'id' | 'createdAt'>
   ): Promise<WeightLog>;
+  createWaterLog(
+    input: Omit<WaterLog, 'id' | 'createdAt'>
+  ): Promise<WaterLog>;
+  deleteWaterLog(id: string): Promise<void>;
   importBackup(backup: ExportBackupData): Promise<void>;
   subscribeChanges?(onChange: () => void): () => void;
 }
@@ -85,9 +102,13 @@ export class LocalRepository implements DataRepository {
               ...f,
               category: normalizeFoodCategory(f.category, f),
             })),
+            masterFoods: Array.isArray(parsed.masterFoods)
+              ? parsed.masterFoods
+              : [...MASTER_FOOD_CATALOG],
             mealLogs: parsed.mealLogs ?? [],
             workoutLogs: parsed.workoutLogs ?? [],
             weightLogs: parsed.weightLogs ?? [],
+            waterLogs: parsed.waterLogs ?? [],
           };
         }
       }
@@ -99,9 +120,11 @@ export class LocalRepository implements DataRepository {
       profile: createStarterProfile(),
       formulas: createStarterFormulas(),
       foods: createStarterFoods(),
+      masterFoods: [...MASTER_FOOD_CATALOG],
       mealLogs: [],
       workoutLogs: [],
       weightLogs: createStarterWeightLog(),
+      waterLogs: [],
     };
     this.writeStore(initial);
     return initial;
@@ -277,14 +300,76 @@ export class LocalRepository implements DataRepository {
   }
 
   async importBackup(backup: ExportBackupData): Promise<void> {
+    const existing = this.readStore();
     this.writeStore({
       profile: backup.profile,
       formulas: backup.formulas,
       foods: backup.foods,
+      masterFoods: existing.masterFoods,
       mealLogs: backup.mealLogs,
       workoutLogs: backup.workoutLogs,
       weightLogs: backup.weightLogs,
+      waterLogs: backup.waterLogs ?? existing.waterLogs,
     });
+  }
+
+  async createMasterFood(
+    input: Omit<MasterFoodEntry, 'id'>
+  ): Promise<MasterFoodEntry> {
+    const store = this.readStore();
+    const created: MasterFoodEntry = {
+      ...input,
+      id: makeId('master'),
+    };
+    store.masterFoods = [created, ...store.masterFoods];
+    this.writeStore(store);
+    return created;
+  }
+
+  async updateMasterFood(
+    id: string,
+    input: Partial<Omit<MasterFoodEntry, 'id'>>
+  ): Promise<MasterFoodEntry> {
+    const store = this.readStore();
+    const existing = store.masterFoods.find((f) => f.id === id);
+    if (!existing) throw new Error('未找到总库食物');
+    const updated: MasterFoodEntry = { ...existing, ...input };
+    store.masterFoods = store.masterFoods.map((f) => (f.id === id ? updated : f));
+    this.writeStore(store);
+    return updated;
+  }
+
+  async deleteMasterFood(id: string): Promise<void> {
+    const store = this.readStore();
+    store.masterFoods = store.masterFoods.filter((f) => f.id !== id);
+    this.writeStore(store);
+  }
+
+  async resetMasterFoods(): Promise<MasterFoodEntry[]> {
+    const store = this.readStore();
+    store.masterFoods = [...MASTER_FOOD_CATALOG];
+    this.writeStore(store);
+    return store.masterFoods;
+  }
+
+  async createWaterLog(
+    input: Omit<WaterLog, 'id' | 'createdAt'>
+  ): Promise<WaterLog> {
+    const store = this.readStore();
+    const item: WaterLog = {
+      ...input,
+      id: makeId('water'),
+      createdAt: new Date().toISOString(),
+    };
+    store.waterLogs = [item, ...store.waterLogs];
+    this.writeStore(store);
+    return item;
+  }
+
+  async deleteWaterLog(id: string): Promise<void> {
+    const store = this.readStore();
+    store.waterLogs = store.waterLogs.filter((w) => w.id !== id);
+    this.writeStore(store);
   }
 }
 
@@ -401,13 +486,16 @@ export class SupabaseRepository implements DataRepository {
       profileRow = createdProfile;
     }
 
+    const localFallback = await new LocalRepository().loadAll();
     return {
       profile: mapProfileFromDb(profileRow),
       formulas,
       foods,
+      masterFoods: localFallback.masterFoods,
       mealLogs: (mealsRes.data ?? []).map(mapMealFromDb),
       workoutLogs: (workoutsRes.data ?? []).map(mapWorkoutFromDb),
       weightLogs: (weightsRes.data ?? []).map(mapWeightFromDb),
+      waterLogs: localFallback.waterLogs,
     };
   }
 
@@ -679,6 +767,30 @@ export class SupabaseRepository implements DataRepository {
         estimatedKcal: wk.estimatedKcal,
       });
     }
+  }
+
+  async createMasterFood(input: Omit<MasterFoodEntry, 'id'>): Promise<MasterFoodEntry> {
+    return new LocalRepository().createMasterFood(input);
+  }
+
+  async updateMasterFood(id: string, input: Partial<Omit<MasterFoodEntry, 'id'>>): Promise<MasterFoodEntry> {
+    return new LocalRepository().updateMasterFood(id, input);
+  }
+
+  async deleteMasterFood(id: string): Promise<void> {
+    return new LocalRepository().deleteMasterFood(id);
+  }
+
+  async resetMasterFoods(): Promise<MasterFoodEntry[]> {
+    return new LocalRepository().resetMasterFoods();
+  }
+
+  async createWaterLog(input: Omit<WaterLog, 'id' | 'createdAt'>): Promise<WaterLog> {
+    return new LocalRepository().createWaterLog(input);
+  }
+
+  async deleteWaterLog(id: string): Promise<void> {
+    return new LocalRepository().deleteWaterLog(id);
   }
 
   subscribeChanges(onChange: () => void): () => void {

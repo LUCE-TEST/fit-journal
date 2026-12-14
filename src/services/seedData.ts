@@ -14,6 +14,12 @@ export function createStarterProfile(): UserProfile {
     activeFormulaId: 'preset-standard',
     dailyStairGoalMin: 30,
     plannedFoodIds: [],
+    dailyWaterGoalMl: 2500,
+    dailyWaterCount: 8,
+    waterReminderEnabled: true,
+    waterStartTime: '08:00',
+    waterEndTime: '21:30',
+    waterScheduleTimes: ['08:00', '09:56', '11:51', '13:47', '15:43', '17:39', '19:34', '21:30'],
     updatedAt: new Date().toISOString(),
   };
 }
@@ -28,6 +34,7 @@ export function createStarterFormulas(): DietFormula[] {
   ];
   return DEFAULT_FORMULA_PRESETS.map((preset, idx) => ({
     ...preset,
+    riceWaterRatio: 1.5,
     id: ids[idx] ?? `preset-${idx}`,
     createdAt: now,
   }));

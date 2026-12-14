@@ -4,6 +4,7 @@ import { Layout } from './components/Layout';
 import { AnalyticsPage } from './features/analytics/AnalyticsPage';
 import { DietPage } from './features/diet/DietPage';
 import { FoodsPage } from './features/foods/FoodsPage';
+import { WaterPage } from './features/water/WaterPage';
 import { WorkoutPage } from './features/workout/WorkoutPage';
 import { AppProvider, useApp } from './store/AppContext';
 
@@ -48,6 +49,9 @@ const MainShell: React.FC = () => {
     <Layout>
       {activeTab === 'diet' && <DietPage />}
       {activeTab === 'foods' && <FoodsPage />}
+      <div className={activeTab === 'water' ? '' : 'hidden'}>
+        <WaterPage />
+      </div>
       <div className={activeTab === 'workout' ? '' : 'hidden'}>
         <WorkoutPage />
       </div>
