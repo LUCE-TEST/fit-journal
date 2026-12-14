@@ -5,7 +5,7 @@ const config: CapacitorConfig = {
   appName: '轻步健身',
   webDir: 'dist',
   server: {
-    androidScheme: 'https',
+    androidScheme: 'http',
   },
   plugins: {
     StatusBar: {

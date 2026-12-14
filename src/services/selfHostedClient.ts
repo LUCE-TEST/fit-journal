@@ -48,6 +48,37 @@ export interface VisionOcrResult {
   rawText: string;
 }
 
+export interface WatchHeartRateSample {
+  bpm: number;
+  ts: number;
+}
+
+export interface WatchTimerSyncPayload {
+  status: 'idle' | 'running' | 'paused';
+  mode: 'countdown' | 'stopwatch';
+  accumulatedMs: number;
+  startedAt: number | null;
+  goalSeconds: number;
+  updatedAt?: number;
+}
+
+export interface WatchLinkSnapshot {
+  pairCode: string;
+  watchModel: string;
+  connected: boolean;
+  watchConnectedAt: string | null;
+  lastHeartbeatAt: string | null;
+  timerState: WatchTimerSyncPayload;
+  heartRate: {
+    latestBpm: number | null;
+    avgBpm: number | null;
+    maxBpm: number | null;
+    minBpm: number | null;
+    samples: WatchHeartRateSample[];
+  };
+  serverNowMs?: number;
+}
+
 export function getSelfHostedToken(): string | null {
   try {
     return localStorage.getItem(TOKEN_STORAGE_KEY);
@@ -200,6 +231,31 @@ export async function recognizeNutritionViaVision(
   return apiRequest<VisionOcrResult>('/api/ocr/nutrition', {
     method: 'POST',
     body: JSON.stringify({ imageDataUrl }),
+  });
+}
+
+export async function getWatchLink(): Promise<WatchLinkSnapshot> {
+  return apiRequest<WatchLinkSnapshot>('/api/watch/link');
+}
+
+export async function regenerateWatchPairCode(): Promise<WatchLinkSnapshot> {
+  return apiRequest<WatchLinkSnapshot>('/api/watch/link/regenerate', {
+    method: 'POST',
+  });
+}
+
+export async function pushWatchTimerState(
+  payload: WatchTimerSyncPayload
+): Promise<{ ok: boolean; timerState: WatchTimerSyncPayload; serverNowMs: number }> {
+  return apiRequest('/api/watch/timer', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function resetWatchHeartRate(): Promise<{ ok: boolean }> {
+  return apiRequest('/api/watch/reset-hr', {
+    method: 'POST',
   });
 }
 

@@ -76,6 +76,8 @@ export interface WorkoutLog {
   startedAt: string | null;
   endedAt: string | null;
   estimatedKcal: number;
+  avgHeartRate?: number | null;
+  maxHeartRate?: number | null;
   createdAt: string;
 }
 

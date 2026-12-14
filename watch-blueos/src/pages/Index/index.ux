@@ -1,0 +1,398 @@
+<template>
+  <div class="watch-root">
+    <!-- 顶部状态与配对入口 -->
+    <div class="top-bar">
+      <div class="status-pill" onclick="openPairPage">
+        <div class="dot" style="background-color: {{ connected ? '#6FA873' : '#C98A3E' }};"></div>
+        <text class="status-text">{{ connected ? '已连手机' : pairCode ? '连接中...' : '点此配对' }}</text>
+      </div>
+      <text class="brand-text">轻步爬楼</text>
+    </div>
+
+    <!-- 中央大表盘（与手机端实时倒计时/正计时同步） -->
+    <div class="dial-box">
+      <text class="mode-label">{{ modeLabel }}</text>
+      <text class="clock-text">{{ displayClock }}</text>
+      <text class="sync-sub">{{ syncHint }}</text>
+    </div>
+
+    <!-- 底部心率监测卡片（@blueos.health.health 实时采样并回传手机） -->
+    <div class="hr-card" style="border-color: {{ hrBorderColor }};">
+      <div class="hr-top">
+        <text class="hr-title">实时心率 · 目标 110~150</text>
+        <text class="hr-zone" style="color: {{ hrColor }};">{{ hrZoneText }}</text>
+      </div>
+      <div class="hr-value-row">
+        <text class="hr-bpm" style="color: {{ hrColor }};">{{ currentBpm !== null ? currentBpm : '--' }}</text>
+        <text class="hr-unit">BPM</text>
+      </div>
+    </div>
+
+    <!-- 底部快捷配对栏 -->
+    <div class="bottom-row" onclick="openPairPage">
+      <text class="pair-badge">配对码：{{ pairCode ? pairCode : '未设置' }}</text>
+      <text class="pair-link">更换配对 ›</text>
+    </div>
+  </div>
+</template>
+
+<style>
+.watch-root {
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  width: 432px;
+  height: 514px;
+  padding: 24px 22px 26px 22px;
+  background-color: #141210;
+}
+
+.top-bar {
+  width: 100%;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.status-pill {
+  flex-direction: row;
+  align-items: center;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background-color: #24201C;
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 5px;
+  margin-right: 8px;
+}
+
+.status-text {
+  font-size: 20px;
+  color: #F4EFE7;
+}
+
+.brand-text {
+  font-size: 20px;
+  color: #A4998D;
+}
+
+.dial-box {
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.mode-label {
+  font-size: 22px;
+  color: #A4998D;
+}
+
+.clock-text {
+  font-size: 82px;
+  font-weight: bold;
+  color: #FFFFFF;
+  margin-top: 4px;
+}
+
+.sync-sub {
+  font-size: 20px;
+  color: #8FC092;
+  margin-top: 2px;
+}
+
+.hr-card {
+  width: 100%;
+  flex-direction: column;
+  padding: 16px 18px;
+  border-radius: 26px;
+  border-width: 2px;
+  background-color: #201C18;
+}
+
+.hr-top {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.hr-title {
+  font-size: 18px;
+  color: #A4998D;
+}
+
+.hr-zone {
+  font-size: 20px;
+  font-weight: bold;
+}
+
+.hr-value-row {
+  flex-direction: row;
+  align-items: flex-end;
+  margin-top: 6px;
+}
+
+.hr-bpm {
+  font-size: 56px;
+  font-weight: bold;
+}
+
+.hr-unit {
+  font-size: 22px;
+  color: #A4998D;
+  margin-left: 8px;
+  margin-bottom: 8px;
+}
+
+.bottom-row {
+  width: 100%;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 14px;
+  border-radius: 18px;
+  background-color: #1D1A17;
+}
+
+.pair-badge {
+  font-size: 20px;
+  color: #D2C8BC;
+}
+
+.pair-link {
+  font-size: 20px;
+  color: #8FC092;
+}
+</style>
+
+<script>
+import router from '@blueos.router';
+import health from '@blueos.health.health';
+import vibrator from '@blueos.hardware.vibrator';
+import brightness from '@blueos.hardware.brightness';
+import {
+  TARGET_HR_MAX,
+  TARGET_HR_MIN,
+  formatClock,
+  loadPairCode,
+  sendWatchHeartbeat,
+} from '../../common/protocol';
+
+export default {
+  private: {
+    pairCode: '',
+    connected: false,
+    currentBpm: null,
+    timerState: {
+      status: 'idle',
+      mode: 'countdown',
+      accumulatedMs: 0,
+      startedAt: null,
+      goalSeconds: 1800,
+    },
+    serverClockOffsetMs: 0,
+    displayClock: '30:00',
+    modeLabel: '等待手机开始',
+    syncHint: '手机开始后手表自动同步',
+    hrZoneText: '待测心率',
+    hrColor: '#F4EFE7',
+    hrBorderColor: '#352F29',
+    tickId: null,
+    syncId: null,
+    lastHighBuzzMs: 0,
+    completionBuzzed: false,
+  },
+
+  onShow() {
+    this.bootstrap();
+  },
+
+  onHide() {
+    this.teardownTimers();
+  },
+
+  onDestroy() {
+    this.teardownTimers();
+    this.stopHealthSubscription();
+    brightness.setKeepScreenOn({ keepScreenOn: false });
+  },
+
+  async bootstrap() {
+    const code = await loadPairCode();
+    this.pairCode = code;
+    this.startHealthSubscription();
+    this.startLocalTimers();
+    if (code) {
+      this.syncWithPhone();
+    }
+  },
+
+  openPairPage() {
+    router.push({ uri: 'pages/Pair' });
+  },
+
+  startHealthSubscription() {
+    try {
+      health.subscribeSample({
+        dataType: health.DATA_TYPES.HEART_RATE,
+        callback: (sample) => {
+          const val = sample && sample.value != null ? Math.round(Number(sample.value)) : null;
+          if (val && val >= 30 && val <= 240) {
+            this.onHeartRateSample(val);
+          }
+        },
+        fail: () => {
+          // 回退到轮询最近心率
+          this.pollRecentHeartRate();
+        },
+      });
+    } catch {
+      this.pollRecentHeartRate();
+    }
+  },
+
+  pollRecentHeartRate() {
+    try {
+      health.getRecentSamples({
+        dataTypes: [health.DATA_TYPES.HEART_RATE],
+        success: (res) => {
+          if (Array.isArray(res) && res[0] && res[0].data && res[0].data.value != null) {
+            const val = Math.round(Number(res[0].data.value));
+            if (val >= 30 && val <= 240) {
+              this.onHeartRateSample(val);
+            }
+          }
+        },
+      });
+    } catch {
+      // 忽略模拟器不支持光学传感器的异常
+    }
+  },
+
+  stopHealthSubscription() {
+    try {
+      if (typeof health.unsubscribeSample === 'function') {
+        health.unsubscribeSample({
+          dataType: health.DATA_TYPES.HEART_RATE,
+        });
+      }
+    } catch {
+      // 忽略
+    }
+  },
+
+  onHeartRateSample(bpm) {
+    this.currentBpm = bpm;
+    if (bpm < TARGET_HR_MIN) {
+      this.hrZoneText = '热身偏低';
+      this.hrColor = '#D99E4E';
+      this.hrBorderColor = '#735326';
+    } else if (bpm <= TARGET_HR_MAX) {
+      this.hrZoneText = '110~150 燃脂中';
+      this.hrColor = '#8FC092';
+      this.hrBorderColor = '#466948';
+    } else {
+      this.hrZoneText = '超过150·请减速';
+      this.hrColor = '#E0755B';
+      this.hrBorderColor = '#9E4532';
+      const now = Date.now();
+      if (this.timerState.status === 'running' && now - this.lastHighBuzzMs > 20000) {
+        this.lastHighBuzzMs = now;
+        vibrator.vibrate({ mode: 'short' });
+      }
+    }
+  },
+
+  startLocalTimers() {
+    this.teardownTimers();
+    this.tickId = setInterval(() => {
+      this.updateDialClock();
+    }, 500);
+    this.syncId = setInterval(() => {
+      if (this.pairCode) {
+        this.pollRecentHeartRate();
+        this.syncWithPhone();
+      }
+    }, 2000);
+  },
+
+  teardownTimers() {
+    if (this.tickId !== null) {
+      clearInterval(this.tickId);
+      this.tickId = null;
+    }
+    if (this.syncId !== null) {
+      clearInterval(this.syncId);
+      this.syncId = null;
+    }
+  },
+
+  async syncWithPhone() {
+    if (!this.pairCode) return;
+    try {
+      const res = await sendWatchHeartbeat(this.pairCode, this.currentBpm);
+      this.connected = true;
+      if (typeof res.serverNowMs === 'number') {
+        this.serverClockOffsetMs = res.serverNowMs - Date.now();
+      }
+      if (res && res.timerState) {
+        const prevStatus = this.timerState.status;
+        this.timerState = res.timerState;
+        if (this.timerState.status === 'running') {
+          this.completionBuzzed = false;
+          brightness.setKeepScreenOn({ keepScreenOn: true });
+        } else {
+          if (prevStatus === 'running' && this.timerState.accumulatedMs >= this.timerState.goalSeconds * 1000 && !this.completionBuzzed) {
+            this.completionBuzzed = true;
+            vibrator.vibrate({ mode: 'long' });
+          }
+          brightness.setKeepScreenOn({ keepScreenOn: false });
+        }
+        this.updateDialClock();
+      }
+    } catch {
+      this.connected = false;
+    }
+  },
+
+  updateDialClock() {
+    const st = this.timerState;
+    const goalSecs = st.goalSeconds || 1800;
+    const syncedNow = Date.now() + this.serverClockOffsetMs;
+    const liveMs =
+      st.status === 'running' && st.startedAt != null
+        ? Math.max(0, syncedNow - st.startedAt)
+        : 0;
+    const elapsedSecs = Math.floor(((st.accumulatedMs || 0) + liveMs) / 1000);
+
+    if (st.mode === 'countdown') {
+      const rem = Math.max(0, goalSecs - elapsedSecs);
+      this.displayClock = formatClock(rem);
+      this.modeLabel =
+        st.status === 'running'
+          ? '爬楼梯倒计时中'
+          : st.status === 'paused'
+            ? '计时已暂停'
+            : '准备爬楼梯';
+      if (st.status === 'running' && rem === 0 && !this.completionBuzzed) {
+        this.completionBuzzed = true;
+        vibrator.vibrate({ mode: 'long' });
+      }
+    } else {
+      this.displayClock = formatClock(elapsedSecs);
+      this.modeLabel =
+        st.status === 'running' ? '爬楼梯正计时中' : '准备正计时';
+    }
+
+    this.syncHint =
+      st.status === 'running'
+        ? '已与手机同步 · 实时采集心率'
+        : this.connected
+          ? '已配对 · 在手机点开始即同步'
+          : '请确保已输入手机端 6 位配对码';
+  },
+};
+</script>

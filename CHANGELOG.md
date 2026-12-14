@@ -6,6 +6,11 @@
 
 ## [Unreleased]
 
+- 新增 **vivo 手机 + vivo WATCH GT 2（BlueOS 3.0）深度双向联动**：
+  - 新增 `watch-blueos/` 蓝河 3.0 手表伴侣工程（专为 `432 × 514` 方形 AMOLED 表盘定制）：接收手机端爬楼梯开始/暂停/重置同步倒计时，调用 `@blueos.health.health` 实时采集心率每秒回传手机，心率超过 `150 BPM` 或计时结束时自动震动提醒。
+  - 新增 `android/` 原生 Capacitor 安卓工程与 `VivoWatchPlugin.java`：集成常驻运动倒计时通知（自动镜像至 vivo 手表），并已预留 vivo 开放平台 `device-rpc.aar` 反射对接通道（放入 `android/app/libs/` 即可升级本地蓝牙 RPC）。
+  - 新增后端实时手表联动中继 API（`/api/watch/link`、`/api/watch/timer`、`/api/watch/poll`、`/api/watch/heartbeat`、`/api/watch/reset-hr`）与 `workout_logs` 平均/最高心率持久化（`PRAGMA` 平滑迁移）。
+  - 升级爬楼梯锻炼心率卡：实时显示手表 BPM、燃脂区间状态、内联 SVG 心率曲线（含 `110~150` 区间阴影带）及高心率提醒，打卡记录保留平均/最高心率徽章，详尽配置流程见 `docs/VIVO_WATCH_GT2_GUIDE.md`。
 - 新增 **爬楼梯跨平台计时结束提醒**：
   - 全面适配 **Mac 电脑、Windows 电脑、安卓手机、苹果手机 (iOS)、鸿蒙手机 (HarmonyOS)**，自动识别当前设备并提供专属提示与最佳提醒通道组合。
   - 到达每日目标时长（如 30 分钟）时自动触发 **内置合成 WAV 铃声（清脆三连音 / 温和提示铃 / 活力双节拍三选一，循环响铃直至手动关闭）+ 中文语音播报 + 手机震动（安卓/鸿蒙）+ 桌面/系统通知 + 浏览器标签页标题闪烁 + 跨标签页全屏结束强弹窗**（支持在「试听提醒」与「提醒设置」中开关各项功能与申请通知/屏幕常亮权限）。

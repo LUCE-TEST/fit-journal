@@ -11,11 +11,14 @@ import {
   verifyToken,
 } from './auth.mjs';
 import {
+  generateUniquePairCode,
+  getOrCreateWatchLink,
   getSnapshot,
   mapFood,
   mapFormula,
   mapMeal,
   mapProfile,
+  mapWatchLink,
   mapWeight,
   mapWorkout,
   normalizeFoodCategoryServer,
@@ -672,9 +675,17 @@ export function createFitJournalServer({
         const body = await readJsonBody(req);
         const id = crypto.randomUUID();
         const now = new Date().toISOString();
+        const avgHr =
+          body.avgHeartRate != null && Number.isFinite(Number(body.avgHeartRate))
+            ? Math.round(Number(body.avgHeartRate))
+            : null;
+        const maxHr =
+          body.maxHeartRate != null && Number.isFinite(Number(body.maxHeartRate))
+            ? Math.round(Number(body.maxHeartRate))
+            : null;
         db.prepare(`
-          INSERT INTO workout_logs (id, user_id, log_date, exercise_type, duration_seconds, started_at, ended_at, estimated_kcal, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          INSERT INTO workout_logs (id, user_id, log_date, exercise_type, duration_seconds, started_at, ended_at, estimated_kcal, avg_heart_rate, max_heart_rate, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           id,
           user.id,
@@ -684,12 +695,184 @@ export function createFitJournalServer({
           body.startedAt ?? null,
           body.endedAt ?? null,
           Number(body.estimatedKcal || 0),
+          avgHr,
+          maxHr,
           now
         );
         const row = db
           .prepare('SELECT * FROM workout_logs WHERE id = ? AND user_id = ?')
           .get(id, user.id);
         sendJson(res, 201, mapWorkout(row));
+        return;
+      }
+
+      if (urlPath === '/api/watch/link' && method === 'GET') {
+        const user = requireAuth(req, res);
+        if (!user) return;
+        const row = getOrCreateWatchLink(db, user.id);
+        sendJson(res, 200, {
+          ...mapWatchLink(row),
+          serverNowMs: Date.now(),
+        });
+        return;
+      }
+
+      if (urlPath === '/api/watch/link/regenerate' && method === 'POST') {
+        const user = requireAuth(req, res);
+        if (!user) return;
+        getOrCreateWatchLink(db, user.id);
+        const newCode = generateUniquePairCode(db);
+        const now = new Date().toISOString();
+        db.prepare(`
+          UPDATE watch_links
+          SET pair_code = ?, watch_connected_at = NULL, latest_bpm = NULL, avg_bpm = NULL, max_bpm = NULL, min_bpm = NULL, hr_samples_json = '[]', last_heartbeat_at = NULL, updated_at = ?
+          WHERE user_id = ?
+        `).run(newCode, now, user.id);
+        const updated = db
+          .prepare('SELECT * FROM watch_links WHERE user_id = ?')
+          .get(user.id);
+        sendJson(res, 200, {
+          ...mapWatchLink(updated),
+          serverNowMs: Date.now(),
+        });
+        return;
+      }
+
+      if (urlPath === '/api/watch/timer' && method === 'POST') {
+        const user = requireAuth(req, res);
+        if (!user) return;
+        const body = await readJsonBody(req);
+        getOrCreateWatchLink(db, user.id);
+        const nowMs = Date.now();
+        const timerState = {
+          status:
+            body.status === 'running' || body.status === 'paused'
+              ? body.status
+              : 'idle',
+          mode: body.mode === 'stopwatch' ? 'stopwatch' : 'countdown',
+          accumulatedMs: Math.max(0, Number(body.accumulatedMs || 0)),
+          startedAt: body.startedAt != null ? Number(body.startedAt) : null,
+          goalSeconds: Math.max(60, Number(body.goalSeconds || 1800)),
+          updatedAt: nowMs,
+        };
+        db.prepare(
+          'UPDATE watch_links SET timer_state_json = ?, updated_at = ? WHERE user_id = ?'
+        ).run(JSON.stringify(timerState), new Date(nowMs).toISOString(), user.id);
+        sendJson(res, 200, { ok: true, timerState, serverNowMs: nowMs });
+        return;
+      }
+
+      if (urlPath === '/api/watch/reset-hr' && method === 'POST') {
+        const user = requireAuth(req, res);
+        if (!user) return;
+        getOrCreateWatchLink(db, user.id);
+        db.prepare(`
+          UPDATE watch_links
+          SET latest_bpm = NULL, avg_bpm = NULL, max_bpm = NULL, min_bpm = NULL, hr_samples_json = '[]', updated_at = ?
+          WHERE user_id = ?
+        `).run(new Date().toISOString(), user.id);
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      if (urlPath === '/api/watch/poll' && method === 'GET') {
+        const parsedUrl = new URL(rawUrl, 'http://localhost');
+        const code = String(parsedUrl.searchParams.get('code') || '').trim();
+        const row = db
+          .prepare('SELECT * FROM watch_links WHERE pair_code = ?')
+          .get(code);
+        if (!row) {
+          sendJson(res, 404, { error: '配对码无效或已刷新' });
+          return;
+        }
+        const nowIso = new Date().toISOString();
+        db.prepare(
+          'UPDATE watch_links SET watch_connected_at = COALESCE(watch_connected_at, ?), last_heartbeat_at = ?, updated_at = ? WHERE user_id = ?'
+        ).run(nowIso, nowIso, nowIso, row.user_id);
+        const mapped = mapWatchLink(row);
+        sendJson(res, 200, {
+          ok: true,
+          watchModel: mapped.watchModel,
+          timerState: mapped.timerState,
+          targetMinBpm: 110,
+          targetMaxBpm: 150,
+          serverNowMs: Date.now(),
+        });
+        return;
+      }
+
+      if (urlPath === '/api/watch/heartbeat' && method === 'POST') {
+        const body = await readJsonBody(req);
+        const code = String(body.code || '').trim();
+        const row = db
+          .prepare('SELECT * FROM watch_links WHERE pair_code = ?')
+          .get(code);
+        if (!row) {
+          sendJson(res, 404, { error: '配对码无效或已刷新' });
+          return;
+        }
+        const nowMs = Date.now();
+        const nowIso = new Date(nowMs).toISOString();
+        const watchModel = body.watchModel
+          ? String(body.watchModel).slice(0, 60)
+          : row.watch_model;
+
+        const rawBpm = body.bpm != null ? Number(body.bpm) : NaN;
+        if (Number.isFinite(rawBpm) && rawBpm >= 30 && rawBpm <= 240) {
+          const bpm = Math.round(rawBpm);
+          let samples = [];
+          try {
+            const parsed = JSON.parse(row.hr_samples_json || '[]');
+            if (Array.isArray(parsed)) samples = parsed;
+          } catch {
+            samples = [];
+          }
+          const ts = Number.isFinite(Number(body.timestamp))
+            ? Number(body.timestamp)
+            : nowMs;
+          samples = [...samples, { bpm, ts }].slice(-60);
+          const avgBpm = Math.round(
+            samples.reduce((sum, s) => sum + Number(s.bpm || 0), 0) /
+              samples.length
+          );
+          const maxBpm = Math.max(...samples.map((s) => Number(s.bpm || 0)));
+          const minBpm = Math.min(...samples.map((s) => Number(s.bpm || 0)));
+
+          db.prepare(`
+            UPDATE watch_links
+            SET watch_model = ?, watch_connected_at = COALESCE(watch_connected_at, ?), latest_bpm = ?, avg_bpm = ?, max_bpm = ?, min_bpm = ?, hr_samples_json = ?, last_heartbeat_at = ?, updated_at = ?
+            WHERE user_id = ?
+          `).run(
+            watchModel,
+            nowIso,
+            bpm,
+            avgBpm,
+            maxBpm,
+            minBpm,
+            JSON.stringify(samples),
+            nowIso,
+            nowIso,
+            row.user_id
+          );
+        } else {
+          db.prepare(`
+            UPDATE watch_links
+            SET watch_model = ?, watch_connected_at = COALESCE(watch_connected_at, ?), last_heartbeat_at = ?, updated_at = ?
+            WHERE user_id = ?
+          `).run(watchModel, nowIso, nowIso, nowIso, row.user_id);
+        }
+
+        const refreshed = db
+          .prepare('SELECT * FROM watch_links WHERE user_id = ?')
+          .get(row.user_id);
+        const mapped = mapWatchLink(refreshed);
+        sendJson(res, 200, {
+          ok: true,
+          timerState: mapped.timerState,
+          targetMinBpm: 110,
+          targetMaxBpm: 150,
+          serverNowMs: nowMs,
+        });
         return;
       }
 

@@ -1,0 +1,53 @@
+{
+  "package": "com.fitjournal.watch",
+  "name": "轻步健身",
+  "versionName": "1.0.0",
+  "versionCode": 1,
+  "minPlatformVersion": 3,
+  "deviceTypeList": ["watch-square", "watch"],
+  "config": {
+    "designWidth": 432
+  },
+  "router": {
+    "entry": "pages/Index",
+    "pages": {
+      "pages/Index": {
+        "component": "index"
+      },
+      "pages/Pair": {
+        "component": "index"
+      }
+    }
+  },
+  "permissions": [
+    {
+      "name": "watch.permission.READ_HEALTH_DATA"
+    },
+    {
+      "name": "@blueos.health"
+    },
+    {
+      "name": "@blueos.hardware"
+    },
+    {
+      "name": "@blueos.network.fetch"
+    }
+  ],
+  "features": [
+    {
+      "name": "@blueos.health.health"
+    },
+    {
+      "name": "@blueos.hardware.vibrator"
+    },
+    {
+      "name": "@blueos.hardware.brightness"
+    },
+    {
+      "name": "@blueos.network.fetch"
+    },
+    {
+      "name": "@blueos.storage.storage"
+    }
+  ]
+}

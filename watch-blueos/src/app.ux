@@ -1,0 +1,10 @@
+<script>
+export default {
+  onCreate() {
+    console.info('[FitJournal Watch] BlueOS 3.0 companion started');
+  },
+  onDestroy() {
+    console.info('[FitJournal Watch] BlueOS 3.0 companion stopped');
+  },
+};
+</script>

@@ -1,17 +1,21 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  Activity,
   BellOff,
   BellRing,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Copy,
   Flame,
   Footprints,
   HeartPulse,
   Pause,
   Play,
   Plus,
+  RefreshCw,
   RotateCcw,
   Save,
   SlidersHorizontal,
@@ -20,6 +24,7 @@ import {
   Trash2,
   Volume2,
   VolumeX,
+  Watch,
 } from 'lucide-react';
 import { formatDisplayDate, shiftDate, todayString } from '../../lib/date';
 import {
@@ -48,12 +53,29 @@ import {
   type StairTimerState,
   type TimerMode,
 } from '../../lib/workout/timer';
+import {
+  TARGET_HR_MAX,
+  TARGET_HR_MIN,
+  classifyHeartRateZone,
+  computeHeartRateStats,
+  vivoWatchBridge,
+  type NativeWatchStatus,
+} from '../../lib/workout/watchBridge';
+import {
+  getWatchLink,
+  regenerateWatchPairCode,
+  resetWatchHeartRate,
+  type WatchHeartRateSample,
+  type WatchLinkSnapshot,
+} from '../../services/selfHostedClient';
 import { useApp } from '../../store/AppContext';
 
 export const WorkoutPage: React.FC = () => {
   const {
     profile,
     workoutLogs,
+    backendProvider,
+    user,
     addWorkoutLog,
     deleteWorkoutLog,
     showToast,
@@ -75,6 +97,20 @@ export const WorkoutPage: React.FC = () => {
     () => getAlarmCapabilities().notificationPermission
   );
 
+  // vivo WATCH GT 2 双向联动状态
+  const [watchSyncEnabled, setWatchSyncEnabled] = useState(true);
+  const [watchPanelOpen, setWatchPanelOpen] = useState(false);
+  const [watchLink, setWatchLink] = useState<WatchLinkSnapshot | null>(null);
+  const [nativeWatchStatus, setNativeWatchStatus] =
+    useState<NativeWatchStatus | null>(null);
+  const [nativeHrSamples, setNativeHrSamples] = useState<WatchHeartRateSample[]>(
+    []
+  );
+  const [copiedPairCode, setCopiedPairCode] = useState(false);
+  const [regeneratingCode, setRegeneratingCode] = useState(false);
+  const lastHighHrToastRef = useRef<number>(0);
+
+  const isSelfHostedAuthed = Boolean(backendProvider === 'selfhosted' && user);
   const platform = useMemo(() => detectPlatformInfo(), []);
   const capabilities = useMemo(() => getAlarmCapabilities(), []);
 
@@ -86,6 +122,56 @@ export const WorkoutPage: React.FC = () => {
   useEffect(() => {
     saveAlarmPrefs(alarmPrefs);
   }, [alarmPrefs]);
+
+  // 初始化安卓原生手表通道（仅在 Capacitor Android APK 内生效）
+  useEffect(() => {
+    let mounted = true;
+    void vivoWatchBridge.getNativeStatus().then((st) => {
+      if (mounted) setNativeWatchStatus(st);
+    });
+    const unsub = vivoWatchBridge.subscribeNativeHeartRate((sample) => {
+      setNativeHrSamples((prev) => [...prev, sample].slice(-60));
+    });
+    return () => {
+      mounted = false;
+      unsub();
+    };
+  }, []);
+
+  // 拉取并轮询云端手表联动状态（配对码 + 实时心率回传）
+  const refreshWatchLink = useCallback(async () => {
+    if (!isSelfHostedAuthed) return;
+    try {
+      const snap = await getWatchLink();
+      setWatchLink(snap);
+    } catch {
+      // 忽略静默轮询网络抖动
+    }
+  }, [isSelfHostedAuthed]);
+
+  useEffect(() => {
+    if (!isSelfHostedAuthed) return;
+    void refreshWatchLink();
+  }, [isSelfHostedAuthed, refreshWatchLink]);
+
+  useEffect(() => {
+    if (!isSelfHostedAuthed) return;
+    const shouldFastPoll =
+      timer.status === 'running' || watchPanelOpen || watchLink?.connected;
+    const intervalMs = shouldFastPoll ? 2000 : 10000;
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshWatchLink();
+      }
+    }, intervalMs);
+    return () => window.clearInterval(id);
+  }, [
+    isSelfHostedAuthed,
+    refreshWatchLink,
+    timer.status,
+    watchLink?.connected,
+    watchPanelOpen,
+  ]);
 
   // 运行时高频刷新表盘显示
   useEffect(() => {
@@ -101,6 +187,7 @@ export const WorkoutPage: React.FC = () => {
     if (timer.status !== 'running') return;
     const handleWakeUp = () => {
       setNowMs(Date.now());
+      void refreshWatchLink();
       if (alarmPrefs.enabled && alarmPrefs.keepAwakeEnabled) {
         void workoutAlarm.acquireWakeLock().then(setWakeLockActive);
       }
@@ -111,11 +198,20 @@ export const WorkoutPage: React.FC = () => {
       document.removeEventListener('visibilitychange', handleWakeUp);
       window.removeEventListener('focus', handleWakeUp);
     };
-  }, [alarmPrefs.enabled, alarmPrefs.keepAwakeEnabled, timer.status]);
+  }, [
+    alarmPrefs.enabled,
+    alarmPrefs.keepAwakeEnabled,
+    refreshWatchLink,
+    timer.status,
+  ]);
 
   // 运动计时期间尝试维持屏幕常亮 (Wake Lock API)
   useEffect(() => {
-    if (timer.status === 'running' && alarmPrefs.enabled && alarmPrefs.keepAwakeEnabled) {
+    if (
+      timer.status === 'running' &&
+      alarmPrefs.enabled &&
+      alarmPrefs.keepAwakeEnabled
+    ) {
       let cancelled = false;
       void workoutAlarm.acquireWakeLock().then((ok) => {
         if (!cancelled) setWakeLockActive(ok);
@@ -128,6 +224,24 @@ export const WorkoutPage: React.FC = () => {
     void workoutAlarm.releaseWakeLock();
   }, [alarmPrefs.enabled, alarmPrefs.keepAwakeEnabled, timer.status]);
 
+  const pushTimerStateToWatch = useCallback(
+    (nextTimer: StairTimerState) => {
+      if (!watchSyncEnabled) return;
+      void vivoWatchBridge.syncTimerToWatch(
+        {
+          status: nextTimer.status,
+          mode: nextTimer.mode,
+          accumulatedMs: nextTimer.accumulatedMs,
+          startedAt: nextTimer.startedAt,
+          goalSeconds,
+          updatedAt: Date.now(),
+        },
+        isSelfHostedAuthed
+      );
+    },
+    [goalSeconds, isSelfHostedAuthed, watchSyncEnabled]
+  );
+
   // 检测计时到达每日目标时长（30 分钟）并触发跨平台结束提醒
   useEffect(() => {
     if (timer.status !== 'running') return;
@@ -139,6 +253,7 @@ export const WorkoutPage: React.FC = () => {
     if (!justCompleted) return;
 
     setTimer(nextState);
+    pushTimerStateToWatch(nextState);
     if (alarmPrefs.enabled) {
       setCompletionModalOpen(true);
       setAlarmRinging(true);
@@ -151,7 +266,15 @@ export const WorkoutPage: React.FC = () => {
     } else {
       showToast(`爬楼梯 ${goalMinutes} 分钟已结束，记得点击打卡记录`);
     }
-  }, [alarmPrefs, goalMinutes, goalSeconds, nowMs, showToast, timer]);
+  }, [
+    alarmPrefs,
+    goalMinutes,
+    goalSeconds,
+    nowMs,
+    pushTimerStateToWatch,
+    showToast,
+    timer,
+  ]);
 
   // 组件卸载清理
   useEffect(() => {
@@ -165,6 +288,62 @@ export const WorkoutPage: React.FC = () => {
   useEffect(() => {
     savePersistedTimer(timer);
   }, [timer]);
+
+  // 合并本地原生 RPC 与云端手表实时心率样本
+  const activeHrSamples = useMemo(() => {
+    if (nativeHrSamples.length > 0) return nativeHrSamples;
+    return watchLink?.heartRate.samples ?? [];
+  }, [nativeHrSamples, watchLink?.heartRate.samples]);
+
+  const activeHrStats = useMemo(() => {
+    if (nativeHrSamples.length > 0) {
+      return computeHeartRateStats(nativeHrSamples);
+    }
+    return (
+      watchLink?.heartRate ?? {
+        latestBpm: null,
+        avgBpm: null,
+        maxBpm: null,
+        minBpm: null,
+      }
+    );
+  }, [nativeHrSamples, watchLink?.heartRate]);
+
+  const watchIsConnected = Boolean(
+    nativeWatchStatus?.connected || watchLink?.connected
+  );
+
+  const hasFreshHr = useMemo(() => {
+    if (activeHrStats.latestBpm == null) return false;
+    const latestSample = activeHrSamples[activeHrSamples.length - 1];
+    if (!latestSample) return Boolean(watchLink?.connected);
+    return Date.now() - latestSample.ts <= 30000 || Boolean(watchLink?.connected);
+  }, [activeHrSamples, activeHrStats.latestBpm, watchLink?.connected]);
+
+  const liveHrZone = useMemo(() => {
+    if (!hasFreshHr || activeHrStats.latestBpm == null) return null;
+    return classifyHeartRateZone(activeHrStats.latestBpm);
+  }, [activeHrStats.latestBpm, hasFreshHr]);
+
+  // 实时心率超过 150 BPM 时温和弹窗提示（30 秒内最多提示一次）
+  useEffect(() => {
+    if (
+      timer.status !== 'running' ||
+      !hasFreshHr ||
+      activeHrStats.latestBpm == null ||
+      activeHrStats.latestBpm <= TARGET_HR_MAX
+    ) {
+      return;
+    }
+    const now = Date.now();
+    if (now - lastHighHrToastRef.current >= 30000) {
+      lastHighHrToastRef.current = now;
+      showToast(
+        `当前手表心率 ${activeHrStats.latestBpm} BPM，已高于 150 建议上限，请适当放慢节奏`,
+        'info'
+      );
+    }
+  }, [activeHrStats.latestBpm, hasFreshHr, showToast, timer.status]);
 
   const elapsedSeconds = getElapsedSeconds(timer, nowMs);
   const remainingSeconds = getRemainingSeconds(timer, goalSeconds, nowMs);
@@ -215,15 +394,23 @@ export const WorkoutPage: React.FC = () => {
       // 同步在用户点击回调内解锁 iOS Safari / 鸿蒙浏览器音频通道
       workoutAlarm.primeMedia(alarmPrefs.soundType);
     }
-    setTimer((cur) =>
-      cur.status === 'running' ? pauseTimer(cur, t) : startTimer(cur, t)
-    );
+    const nextTimer =
+      timer.status === 'running' ? pauseTimer(timer, t) : startTimer(timer, t);
+    setTimer(nextTimer);
+    pushTimerStateToWatch(nextTimer);
   };
 
   const handleReset = () => {
     stopAllReminderAlerts();
-    setTimer((cur) => createInitialTimerState(cur.mode));
+    const fresh = createInitialTimerState(timer.mode);
+    setTimer(fresh);
     setNowMs(Date.now());
+    pushTimerStateToWatch(fresh);
+    void vivoWatchBridge.stopNativeTimerNotification();
+    if (isSelfHostedAuthed) {
+      void resetWatchHeartRate().then(() => refreshWatchLink());
+    }
+    setNativeHrSamples([]);
   };
 
   const handleSwitchMode = (mode: TimerMode) => {
@@ -231,7 +418,9 @@ export const WorkoutPage: React.FC = () => {
       showToast('请先暂停计时再切换模式', 'info');
       return;
     }
-    setTimer((cur) => ({ ...cur, mode }));
+    const nextTimer = { ...timer, mode };
+    setTimer(nextTimer);
+    pushTimerStateToWatch(nextTimer);
   };
 
   const handleSaveSession = async () => {
@@ -251,9 +440,18 @@ export const WorkoutPage: React.FC = () => {
       startedAt: paused.sessionStartIso,
       endedAt: new Date(t).toISOString(),
       estimatedKcal: kcal,
+      avgHeartRate: activeHrStats.avgBpm ?? null,
+      maxHeartRate: activeHrStats.maxBpm ?? null,
     });
-    setTimer(createInitialTimerState(paused.mode));
+    const fresh = createInitialTimerState(paused.mode);
+    setTimer(fresh);
     setNowMs(t);
+    pushTimerStateToWatch(fresh);
+    void vivoWatchBridge.stopNativeTimerNotification();
+    if (isSelfHostedAuthed) {
+      void resetWatchHeartRate().then(() => refreshWatchLink());
+    }
+    setNativeHrSamples([]);
   };
 
   const handleManualSubmit = async (e: React.FormEvent) => {
@@ -273,6 +471,32 @@ export const WorkoutPage: React.FC = () => {
       estimatedKcal: estimateStairCalories(profile.currentWeightKg, secs),
     });
     setShowManual(false);
+  };
+
+  const handleCopyPairCode = async () => {
+    if (!watchLink?.pairCode) return;
+    try {
+      await navigator.clipboard.writeText(watchLink.pairCode);
+      setCopiedPairCode(true);
+      showToast(`已复制手表配对码：${watchLink.pairCode}`);
+      window.setTimeout(() => setCopiedPairCode(false), 2000);
+    } catch {
+      showToast(`配对码为 ${watchLink.pairCode}，请在手表端直接输入`, 'info');
+    }
+  };
+
+  const handleRegeneratePairCode = async () => {
+    if (!isSelfHostedAuthed || regeneratingCode) return;
+    setRegeneratingCode(true);
+    try {
+      const updated = await regenerateWatchPairCode();
+      setWatchLink(updated);
+      showToast('已生成新的 6 位手表配对码');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '刷新配对码失败', 'error');
+    } finally {
+      setRegeneratingCode(false);
+    }
   };
 
   const handleTestReminder = () => {
@@ -333,8 +557,28 @@ export const WorkoutPage: React.FC = () => {
     alarmPrefs.voiceEnabled && capabilities.supportsVoice ? '语音播报' : null,
     alarmPrefs.vibrateEnabled && capabilities.supportsVibration ? '震动' : null,
     !platform.isMobile ? '标签页闪烁' : '页内强弹窗',
-    notifPermission === 'granted' && alarmPrefs.notificationEnabled ? '系统通知' : null,
+    notifPermission === 'granted' && alarmPrefs.notificationEnabled
+      ? '系统通知'
+      : null,
   ].filter(Boolean);
+
+  // 实时心率曲线 SVG 坐标
+  const sparklinePath = useMemo(() => {
+    const list = activeHrSamples.slice(-24);
+    if (list.length < 2) return '';
+    const minVal = 60;
+    const maxVal = 190;
+    const w = 220;
+    const h = 44;
+    return list
+      .map((s, idx) => {
+        const x = (idx / (list.length - 1)) * w;
+        const clamped = Math.max(minVal, Math.min(maxVal, s.bpm));
+        const y = h - ((clamped - minVal) / (maxVal - minVal)) * h;
+        return `${idx === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
+      })
+      .join(' ');
+  }, [activeHrSamples]);
 
   return (
     <div className="space-y-6">
@@ -345,7 +589,7 @@ export const WorkoutPage: React.FC = () => {
             爬楼梯锻炼
           </h1>
           <p className="mt-1 text-xs text-[#7A7066]">
-            每日目标 {goalMinutes} 分钟 · 支持多次分段累计完成与跨设备结束提醒
+            每日目标 {goalMinutes} 分钟 · 支持多次分段累计完成、结束提醒与 vivo WATCH GT 2 双向联动
           </p>
         </div>
 
@@ -425,7 +669,9 @@ export const WorkoutPage: React.FC = () => {
 
             <div className="absolute inset-0 flex flex-col items-center justify-center">
               <span className="text-[11px] font-medium tracking-wider text-[#7A7066]">
-                {timer.mode === 'countdown' ? `距离 ${goalMinutes} 分钟剩余` : '本次已爬楼梯'}
+                {timer.mode === 'countdown'
+                  ? `距离 ${goalMinutes} 分钟剩余`
+                  : '本次已爬楼梯'}
               </span>
               <span className="mt-1 font-mono text-5xl font-bold tracking-tight text-[#2D2823]">
                 {displayClock}
@@ -482,7 +728,7 @@ export const WorkoutPage: React.FC = () => {
             )}
           </div>
 
-          {/* 核心要求：计时器正下方提示心率保持在 110 ~ 150 之间 */}
+          {/* 核心要求：计时器正下方提示心率保持在 110 ~ 150 之间 + 手表实时心率遥测 */}
           <div className="mt-6 w-full rounded-2xl border border-[#C96852]/25 bg-[#FDF2EE] px-4 py-4">
             <div className="flex items-center justify-center gap-2.5 text-center">
               <span className="relative flex h-3 w-3 shrink-0 items-center justify-center">
@@ -494,9 +740,74 @@ export const WorkoutPage: React.FC = () => {
                 建议心率保持在 110 ~ 150 BPM 之间
               </span>
             </div>
-            <p className="mt-1.5 text-center text-xs text-[#8D5B50]">
-              保持微喘但仍能说出完整短句的匀速节奏，兼顾高效燃脂与心肺安全；上楼全脚掌踩实，下楼可乘电梯减轻膝盖压力。
-            </p>
+
+            {hasFreshHr && activeHrStats.latestBpm != null && liveHrZone ? (
+              <div className="mt-3 rounded-2xl border border-[#E8E0D5] bg-white/95 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-2xl font-bold text-[#C96852]">
+                      {activeHrStats.latestBpm}
+                    </span>
+                    <span className="text-xs font-medium text-[#7A7066]">
+                      BPM（手表实时）
+                    </span>
+                  </div>
+
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                      liveHrZone.zone === 'optimal'
+                        ? 'bg-[#5C7C5E]/15 text-[#3F5D41]'
+                        : liveHrZone.zone === 'high'
+                          ? 'bg-[#B85D43]/18 text-[#9E3520]'
+                          : 'bg-[#C98A3E]/15 text-[#9F6824]'
+                    }`}
+                  >
+                    {liveHrZone.label}
+                  </span>
+                </div>
+
+                {sparklinePath && (
+                  <div className="mt-2.5 overflow-hidden rounded-xl bg-[#F8F5F0] px-2 py-1.5">
+                    <svg
+                      viewBox="0 0 220 44"
+                      className="h-11 w-full"
+                      preserveAspectRatio="none"
+                      aria-label="实时心率曲线"
+                    >
+                      {/* 110~150 BPM 目标区间背景带 */}
+                      <rect
+                        x="0"
+                        y={(44 - ((TARGET_HR_MAX - 60) / 130) * 44).toFixed(1)}
+                        width="220"
+                        height={(((TARGET_HR_MAX - TARGET_HR_MIN) / 130) * 44).toFixed(1)}
+                        fill="#5C7C5E"
+                        opacity="0.14"
+                      />
+                      <path
+                        d={sparklinePath}
+                        fill="none"
+                        stroke="#C96852"
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </div>
+                )}
+
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#7A7066]">
+                  <span>{liveHrZone.hint}</span>
+                  <span>
+                    平均 {activeHrStats.avgBpm ?? activeHrStats.latestBpm} · 最高{' '}
+                    {activeHrStats.maxBpm ?? activeHrStats.latestBpm} BPM
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <p className="mt-1.5 text-center text-xs text-[#8D5B50]">
+                保持微喘但仍能说出完整短句的匀速节奏，兼顾高效燃脂与心肺安全；上楼全脚掌踩实，下楼可乘电梯减轻膝盖压力。
+              </p>
+            )}
           </div>
 
           {/* 计时结束提醒控制栏（适配 Mac / Windows / 安卓 / 苹果 / 鸿蒙） */}
@@ -720,6 +1031,144 @@ export const WorkoutPage: React.FC = () => {
               </div>
             )}
           </div>
+
+          {/* vivo WATCH GT 2（BlueOS 3.0）手表双向联动卡片 */}
+          <div className="mt-3.5 w-full rounded-2xl border border-[#E8E0D5] bg-white p-3.5 sm:p-4">
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Watch className="h-4 w-4 shrink-0 text-[#5C7C5E]" />
+                  <span className="text-sm font-semibold text-[#2D2823]">
+                    vivo WATCH GT 2 双向联动
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-medium ${
+                      watchIsConnected
+                        ? 'bg-[#5C7C5E]/15 text-[#3F5D41]'
+                        : 'bg-[#F3EDE4] text-[#7A7066]'
+                    }`}
+                  >
+                    <Activity className="h-3 w-3" />
+                    {nativeWatchStatus?.connected && nativeWatchStatus.sdkLinked
+                      ? '已连接 · 蓝牙原生 RPC'
+                      : watchLink?.connected
+                        ? '已连接 · 实时双向同步中'
+                        : '等待手表伴侣连接'}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-[#7A7066]">
+                  {watchSyncEnabled
+                    ? '手机开始/暂停爬楼梯自动同步到 vivo 手表表盘，手表心率每秒回传手机'
+                    : '已暂停向手表自动同步计时'}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setWatchPanelOpen((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-[#E8E0D5] bg-[#F8F5F0] px-3 py-1.5 text-xs font-medium text-[#2D2823] hover:bg-[#F3EDE4]"
+                >
+                  手表配对与安装
+                  {watchPanelOpen ? (
+                    <ChevronUp className="h-3.5 w-3.5 text-[#7A7066]" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5 text-[#7A7066]" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={watchSyncEnabled}
+                  onClick={() => setWatchSyncEnabled((v) => !v)}
+                  className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                    watchSyncEnabled
+                      ? 'bg-[#5C7C5E] text-white'
+                      : 'border border-[#E8E0D5] bg-[#F8F5F0] text-[#7A7066]'
+                  }`}
+                >
+                  {watchSyncEnabled ? '联动开启' : '已关闭'}
+                </button>
+              </div>
+            </div>
+
+            {watchPanelOpen && (
+              <div className="mt-3.5 space-y-3 border-t border-[#E8E0D5] pt-3.5 text-xs">
+                {/* 6 位配对码区 */}
+                {isSelfHostedAuthed && watchLink ? (
+                  <div className="flex flex-col gap-3 rounded-2xl border border-[#5C7C5E]/25 bg-[#F4F8F4] p-3.5 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <div className="text-[11px] font-medium text-[#516652]">
+                        BlueOS 手表 6 位配对码（在 vivo WATCH GT 2「轻步健身」内输入）
+                      </div>
+                      <div className="mt-1 font-mono text-2xl font-bold tracking-[0.22em] text-[#2D2823]">
+                        {watchLink.pairCode.slice(0, 3)} {watchLink.pairCode.slice(3)}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyPairCode()}
+                        className="inline-flex items-center gap-1 rounded-xl border border-[#D4DFD4] bg-white px-3 py-1.5 text-xs font-medium text-[#2D2823] hover:border-[#5C7C5E]"
+                      >
+                        {copiedPairCode ? (
+                          <Check className="h-3.5 w-3.5 text-[#5C7C5E]" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5 text-[#5C7C5E]" />
+                        )}
+                        {copiedPairCode ? '已复制' : '复制配对码'}
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={regeneratingCode}
+                        onClick={() => void handleRegeneratePairCode()}
+                        className="inline-flex items-center gap-1 rounded-xl border border-[#D4DFD4] bg-white px-3 py-1.5 text-xs font-medium text-[#7A7066] hover:text-[#2D2823] disabled:opacity-50"
+                      >
+                        <RefreshCw
+                          className={`h-3.5 w-3.5 ${regeneratingCode ? 'animate-spin' : ''}`}
+                        />
+                        刷新配对码
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-[#C98A3E]/30 bg-[#FFFBF5] px-3 py-2.5 text-[11px] text-[#7D531E]">
+                    提示：请用阿里云端账号登录即可生成专属 6 位手表配对码，手表与手机即可通过实时通道双向同步。
+                  </div>
+                )}
+
+                {/* 双通道架构说明 */}
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <div className="rounded-xl bg-[#F8F5F0] p-3">
+                    <div className="font-semibold text-[#2D2823]">
+                      1. 手表端 · BlueOS 3.0 伴侣 (`watch-blueos/`)
+                    </div>
+                    <p className="mt-1 text-[11px] leading-relaxed text-[#7A7066]">
+                      已适配 vivo WATCH GT 2（432×514）。用「蓝河 Studio」导入项目并安装到手表的手表，输入上方 6 位配对码后即可实时接收手机倒计时并通过光学传感器回传心率。
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl bg-[#F8F5F0] p-3">
+                    <div className="font-semibold text-[#2D2823]">
+                      2. 手机端 · vivo 原生 APK (`android/`)
+                    </div>
+                    <p className="mt-1 text-[11px] leading-relaxed text-[#7A7066]">
+                      已内置 `VivoWatchPlugin` 原生插件（状态：
+                      {nativeWatchStatus?.available
+                        ? nativeWatchStatus.sdkLinked
+                          ? '蓝牙 RPC 已激活'
+                          : '安卓通知桥接已就绪，放入 device-rpc.aar 即启用蓝牙 RPC'
+                        : '当前为网页端，可用云端通道直接联动'}
+                      ）。
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -785,8 +1234,18 @@ export const WorkoutPage: React.FC = () => {
                     <Footprints className="h-4 w-4" />
                   </div>
                   <div>
-                    <div className="text-sm font-medium text-[#2D2823]">
-                      爬楼梯 {Math.round((log.durationSeconds / 60) * 10) / 10} 分钟
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-medium text-[#2D2823]">
+                        爬楼梯 {Math.round((log.durationSeconds / 60) * 10) / 10} 分钟
+                      </span>
+                      {log.avgHeartRate != null && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#FDF2EE] px-2 py-0.5 text-[10px] font-semibold text-[#C96852]">
+                          <HeartPulse className="h-3 w-3" />
+                          均 {log.avgHeartRate}
+                          {log.maxHeartRate != null ? ` / 最高 ${log.maxHeartRate}` : ''}{' '}
+                          BPM
+                        </span>
+                      )}
                     </div>
                     <div className="text-[11px] text-[#7A7066]">
                       {formatDisplayDate(log.logDate)} · 估算消耗{' '}
@@ -837,6 +1296,15 @@ export const WorkoutPage: React.FC = () => {
                 <span className="font-semibold text-[#C98A3E]">
                   {estimateStairCalories(profile.currentWeightKg, elapsedSeconds)} kcal
                 </span>
+                {activeHrStats.avgBpm != null && (
+                  <>
+                    {' '}
+                    · 手表均心率{' '}
+                    <span className="font-semibold text-[#C96852]">
+                      {activeHrStats.avgBpm} BPM
+                    </span>
+                  </>
+                )}
               </p>
 
               {alarmRinging && (

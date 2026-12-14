@@ -310,6 +310,21 @@ export function openDatabase(dataDir) {
       api_key TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS watch_links (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      pair_code TEXT NOT NULL UNIQUE,
+      watch_model TEXT NOT NULL DEFAULT 'vivo WATCH GT 2',
+      watch_connected_at TEXT,
+      timer_state_json TEXT NOT NULL DEFAULT '{}',
+      latest_bpm INTEGER,
+      avg_bpm INTEGER,
+      max_bpm INTEGER,
+      min_bpm INTEGER,
+      hr_samples_json TEXT NOT NULL DEFAULT '[]',
+      last_heartbeat_at TEXT,
+      updated_at TEXT NOT NULL
+    );
   `);
 
   // 平滑迁移既有数据库：为 foods 表补充 category 字段并智能回填
@@ -323,6 +338,15 @@ export function openDatabase(dataDir) {
     for (const row of existingFoods) {
       updateCat.run(inferFoodCategoryServer(row), row.id);
     }
+  }
+
+  // 平滑迁移既有数据库：为 workout_logs 补充手表心率统计字段
+  const workoutCols = db.prepare('PRAGMA table_info(workout_logs)').all();
+  if (!workoutCols.some((c) => c.name === 'avg_heart_rate')) {
+    db.exec('ALTER TABLE workout_logs ADD COLUMN avg_heart_rate INTEGER;');
+  }
+  if (!workoutCols.some((c) => c.name === 'max_heart_rate')) {
+    db.exec('ALTER TABLE workout_logs ADD COLUMN max_heart_rate INTEGER;');
   }
 
   return db;
@@ -466,7 +490,93 @@ export function mapWorkout(row) {
     startedAt: row.started_at ?? null,
     endedAt: row.ended_at ?? null,
     estimatedKcal: Number(row.estimated_kcal),
+    avgHeartRate: row.avg_heart_rate != null ? Number(row.avg_heart_rate) : null,
+    maxHeartRate: row.max_heart_rate != null ? Number(row.max_heart_rate) : null,
     createdAt: row.created_at,
+  };
+}
+
+export function generateUniquePairCode(db) {
+  for (let i = 0; i < 20; i++) {
+    const code = String(crypto.randomInt(100000, 1000000));
+    const exists = db
+      .prepare('SELECT user_id FROM watch_links WHERE pair_code = ?')
+      .get(code);
+    if (!exists) return code;
+  }
+  return String(Date.now()).slice(-6);
+}
+
+export function getOrCreateWatchLink(db, userId) {
+  let row = db
+    .prepare('SELECT * FROM watch_links WHERE user_id = ?')
+    .get(userId);
+  if (!row) {
+    const now = new Date().toISOString();
+    const code = generateUniquePairCode(db);
+    db.prepare(`
+      INSERT INTO watch_links (user_id, pair_code, watch_model, timer_state_json, hr_samples_json, updated_at)
+      VALUES (?, ?, 'vivo WATCH GT 2', '{}', '[]', ?)
+    `).run(userId, code, now);
+    row = db.prepare('SELECT * FROM watch_links WHERE user_id = ?').get(userId);
+  }
+  return row;
+}
+
+export function mapWatchLink(row) {
+  let timerState = {
+    status: 'idle',
+    mode: 'countdown',
+    accumulatedMs: 0,
+    startedAt: null,
+    goalSeconds: 1800,
+    updatedAt: 0,
+  };
+  try {
+    const parsed = JSON.parse(row.timer_state_json || '{}');
+    if (parsed && typeof parsed === 'object' && parsed.status) {
+      timerState = {
+        status: parsed.status,
+        mode: parsed.mode === 'stopwatch' ? 'stopwatch' : 'countdown',
+        accumulatedMs: Number(parsed.accumulatedMs || 0),
+        startedAt: parsed.startedAt != null ? Number(parsed.startedAt) : null,
+        goalSeconds: Number(parsed.goalSeconds || 1800),
+        updatedAt: Number(parsed.updatedAt || 0),
+      };
+    }
+  } catch {
+    // 忽略解析错误
+  }
+
+  let samples = [];
+  try {
+    const parsedSamples = JSON.parse(row.hr_samples_json || '[]');
+    if (Array.isArray(parsedSamples)) {
+      samples = parsedSamples
+        .filter((s) => s && Number.isFinite(Number(s.bpm)) && Number.isFinite(Number(s.ts)))
+        .map((s) => ({ bpm: Math.round(Number(s.bpm)), ts: Number(s.ts) }));
+    }
+  } catch {
+    samples = [];
+  }
+
+  const lastMs = row.last_heartbeat_at ? Date.parse(row.last_heartbeat_at) : 0;
+  const connected = Number.isFinite(lastMs) && Date.now() - lastMs <= 15000;
+
+  return {
+    pairCode: row.pair_code,
+    watchModel: row.watch_model || 'vivo WATCH GT 2',
+    connected,
+    watchConnectedAt: row.watch_connected_at ?? null,
+    lastHeartbeatAt: row.last_heartbeat_at ?? null,
+    timerState,
+    heartRate: {
+      latestBpm: row.latest_bpm != null ? Number(row.latest_bpm) : null,
+      avgBpm: row.avg_bpm != null ? Number(row.avg_bpm) : null,
+      maxBpm: row.max_bpm != null ? Number(row.max_bpm) : null,
+      minBpm: row.min_bpm != null ? Number(row.min_bpm) : null,
+      samples,
+    },
   };
 }
 

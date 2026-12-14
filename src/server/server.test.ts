@@ -321,6 +321,115 @@ describe('Self-Hosted SQLite Backend Integration', () => {
     expect(cleared.status).toBe(200);
     expect(cleared.json.configured).toBe(false);
 
+    // 7. Bidirectional Watch Linkage (Phone timer sync + Watch HR stream + Workout HR log)
+    const watchLinkRes = await api(srv.baseUrl, '/api/watch/link', {}, tokenA);
+    expect(watchLinkRes.status).toBe(200);
+    const pairCode = watchLinkRes.json.pairCode as string;
+    expect(pairCode).toMatch(/^\d{6}$/);
+
+    // Invalid code rejected
+    const badPoll = await api(srv.baseUrl, '/api/watch/poll?code=000000');
+    expect(badPoll.status).toBe(404);
+
+    // Phone starts timer -> synced to watch
+    const nowStart = Date.now();
+    const pushRes = await api(
+      srv.baseUrl,
+      '/api/watch/timer',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          status: 'running',
+          mode: 'countdown',
+          accumulatedMs: 0,
+          startedAt: nowStart,
+          goalSeconds: 1800,
+        }),
+      },
+      tokenA
+    );
+    expect(pushRes.status).toBe(200);
+    expect(pushRes.json.timerState.status).toBe('running');
+
+    // Watch polls & sends heart rate samples -> phone reads live stats
+    const pollOk = await api(srv.baseUrl, `/api/watch/poll?code=${pairCode}`);
+    expect(pollOk.status).toBe(200);
+    expect(pollOk.json.timerState.status).toBe('running');
+    expect(pollOk.json.targetMinBpm).toBe(110);
+    expect(pollOk.json.targetMaxBpm).toBe(150);
+
+    const hb1 = await api(srv.baseUrl, '/api/watch/heartbeat', {
+      method: 'POST',
+      body: JSON.stringify({
+        code: pairCode,
+        watchModel: 'vivo WATCH GT 2',
+        bpm: 128,
+      }),
+    });
+    expect(hb1.status).toBe(200);
+    expect(hb1.json.timerState.status).toBe('running');
+
+    const hb2 = await api(srv.baseUrl, '/api/watch/heartbeat', {
+      method: 'POST',
+      body: JSON.stringify({
+        code: pairCode,
+        watchModel: 'vivo WATCH GT 2',
+        bpm: 142,
+      }),
+    });
+    expect(hb2.status).toBe(200);
+
+    const afterHr = await api(srv.baseUrl, '/api/watch/link', {}, tokenA);
+    expect(afterHr.status).toBe(200);
+    expect(afterHr.json.connected).toBe(true);
+    expect(afterHr.json.heartRate.latestBpm).toBe(142);
+    expect(afterHr.json.heartRate.avgBpm).toBe(135);
+    expect(afterHr.json.heartRate.maxBpm).toBe(142);
+    expect(afterHr.json.heartRate.minBpm).toBe(128);
+
+    // Save workout with heart rate summary
+    const hrWorkout = await api(
+      srv.baseUrl,
+      '/api/workouts',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          logDate: '2026-12-14',
+          exerciseType: 'stair_climbing',
+          durationSeconds: 1800,
+          estimatedKcal: 260,
+          avgHeartRate: 135,
+          maxHeartRate: 142,
+        }),
+      },
+      tokenA
+    );
+    expect(hrWorkout.status).toBe(201);
+    expect(hrWorkout.json.avgHeartRate).toBe(135);
+    expect(hrWorkout.json.maxHeartRate).toBe(142);
+
+    // Reset HR for next session
+    const resetHr = await api(
+      srv.baseUrl,
+      '/api/watch/reset-hr',
+      { method: 'POST' },
+      tokenA
+    );
+    expect(resetHr.status).toBe(200);
+    const clearedHr = await api(srv.baseUrl, '/api/watch/link', {}, tokenA);
+    expect(clearedHr.json.heartRate.latestBpm).toBeNull();
+
+    // Regenerate code invalidates old code
+    const regenRes = await api(
+      srv.baseUrl,
+      '/api/watch/link/regenerate',
+      { method: 'POST' },
+      tokenA
+    );
+    expect(regenRes.status).toBe(200);
+    const oldPoll = await api(srv.baseUrl, `/api/watch/poll?code=${pairCode}`);
+    expect(oldPoll.status).toBe(404);
+
     await srv.close();
   });
 });

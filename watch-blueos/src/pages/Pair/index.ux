@@ -1,0 +1,164 @@
+<template>
+  <div class="pair-root">
+    <text class="pair-title">输入手机 6 位配对码</text>
+    <div class="code-box">
+      <text class="code-text">{{ codeDraft || '------' }}</text>
+    </div>
+
+    <text class="msg-text">{{ errorMsg }}</text>
+
+    <div class="keypad">
+      <div class="key-row">
+        <div class="key-btn" onclick="pressDigit('1')"><text class="key-label">1</text></div>
+        <div class="key-btn" onclick="pressDigit('2')"><text class="key-label">2</text></div>
+        <div class="key-btn" onclick="pressDigit('3')"><text class="key-label">3</text></div>
+      </div>
+      <div class="key-row">
+        <div class="key-btn" onclick="pressDigit('4')"><text class="key-label">4</text></div>
+        <div class="key-btn" onclick="pressDigit('5')"><text class="key-label">5</text></div>
+        <div class="key-btn" onclick="pressDigit('6')"><text class="key-label">6</text></div>
+      </div>
+      <div class="key-row">
+        <div class="key-btn" onclick="pressDigit('7')"><text class="key-label">7</text></div>
+        <div class="key-btn" onclick="pressDigit('8')"><text class="key-label">8</text></div>
+        <div class="key-btn" onclick="pressDigit('9')"><text class="key-label">9</text></div>
+      </div>
+      <div class="key-row">
+        <div class="key-btn key-muted" onclick="backspace"><text class="key-label-sm">退格</text></div>
+        <div class="key-btn" onclick="pressDigit('0')"><text class="key-label">0</text></div>
+        <div class="key-btn key-primary" onclick="confirmPair"><text class="key-label-sm">配对</text></div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style>
+.pair-root {
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  width: 432px;
+  height: 514px;
+  padding: 20px 24px 24px 24px;
+  background-color: #141210;
+}
+
+.pair-title {
+  font-size: 22px;
+  font-weight: bold;
+  color: #F4EFE7;
+}
+
+.code-box {
+  width: 100%;
+  justify-content: center;
+  align-items: center;
+  padding: 12px 16px;
+  border-radius: 20px;
+  background-color: #24201C;
+}
+
+.code-text {
+  font-size: 38px;
+  font-weight: bold;
+  letter-spacing: 8px;
+  color: #8FC092;
+}
+
+.msg-text {
+  font-size: 18px;
+  color: #E0755B;
+  height: 24px;
+}
+
+.keypad {
+  width: 100%;
+  flex-direction: column;
+}
+
+.key-row {
+  flex-direction: row;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.key-btn {
+  width: 118px;
+  height: 66px;
+  border-radius: 18px;
+  background-color: #26221E;
+  justify-content: center;
+  align-items: center;
+}
+
+.key-muted {
+  background-color: #352F29;
+}
+
+.key-primary {
+  background-color: #5C7C5E;
+}
+
+.key-label {
+  font-size: 30px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+
+.key-label-sm {
+  font-size: 22px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+</style>
+
+<script>
+import router from '@blueos.router';
+import {
+  loadPairCode,
+  savePairCode,
+  sendWatchHeartbeat,
+} from '../../common/protocol';
+
+export default {
+  private: {
+    codeDraft: '',
+    errorMsg: '',
+  },
+
+  async onInit() {
+    const existing = await loadPairCode();
+    if (existing) {
+      this.codeDraft = existing;
+    }
+  },
+
+  pressDigit(d) {
+    this.errorMsg = '';
+    if (this.codeDraft.length < 6) {
+      this.codeDraft = `${this.codeDraft}${d}`;
+    }
+  },
+
+  backspace() {
+    this.errorMsg = '';
+    if (this.codeDraft.length > 0) {
+      this.codeDraft = this.codeDraft.slice(0, -1);
+    }
+  },
+
+  async confirmPair() {
+    if (this.codeDraft.length !== 6) {
+      this.errorMsg = '请输入完整的 6 位数字';
+      return;
+    }
+    try {
+      await sendWatchHeartbeat(this.codeDraft, null);
+      await savePairCode(this.codeDraft);
+      router.back();
+    } catch (err) {
+      this.errorMsg = err && err.message ? err.message : '配对失败，请核对数字';
+    }
+  },
+};
+</script>
