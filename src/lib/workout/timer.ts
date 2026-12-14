@@ -7,6 +7,7 @@ export interface StairTimerState {
   accumulatedMs: number;
   startedAt: number | null;
   sessionStartIso: string | null;
+  alarmTriggered: boolean;
 }
 
 export const STAIR_TIMER_STORAGE_KEY = 'fitjournal_stair_timer_v1';
@@ -19,6 +20,7 @@ export function createInitialTimerState(mode: TimerMode = 'countdown'): StairTim
     accumulatedMs: 0,
     startedAt: null,
     sessionStartIso: null,
+    alarmTriggered: false,
   };
 }
 
@@ -58,6 +60,47 @@ export function getRemainingSeconds(
 }
 
 /**
+ * 判断运行中的计时器是否首次到达每日目标时长（例如 30 分钟）：
+ * - 倒计时模式：自动暂停并锁定为目标时长，标记 alarmTriggered = true 触发结束提醒
+ * - 正计时模式：继续累计计时，同时标记 alarmTriggered = true 仅提醒一次
+ */
+export function evaluateTimerGoalCompletion(
+  state: StairTimerState,
+  goalSeconds: number,
+  now: number = Date.now()
+): { nextState: StairTimerState; justCompleted: boolean } {
+  if (state.status !== 'running' || state.alarmTriggered || goalSeconds <= 0) {
+    return { nextState: state, justCompleted: false };
+  }
+
+  const elapsed = getElapsedSeconds(state, now);
+  if (elapsed < goalSeconds) {
+    return { nextState: state, justCompleted: false };
+  }
+
+  if (state.mode === 'countdown') {
+    return {
+      justCompleted: true,
+      nextState: {
+        ...state,
+        status: 'paused',
+        accumulatedMs: goalSeconds * 1000,
+        startedAt: null,
+        alarmTriggered: true,
+      },
+    };
+  }
+
+  return {
+    justCompleted: true,
+    nextState: {
+      ...state,
+      alarmTriggered: true,
+    },
+  };
+}
+
+/**
  * 爬楼梯中等有氧强度（心率 110~150 BPM）约 8.0 METs
  */
 export function estimateStairCalories(weightKg: number, durationSeconds: number): number {
@@ -88,6 +131,7 @@ export function loadPersistedTimer(): StairTimerState {
       startedAt: typeof parsed.startedAt === 'number' ? parsed.startedAt : null,
       sessionStartIso:
         typeof parsed.sessionStartIso === 'string' ? parsed.sessionStartIso : null,
+      alarmTriggered: Boolean(parsed.alarmTriggered),
     };
   } catch {
     return createInitialTimerState();

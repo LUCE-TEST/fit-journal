@@ -1,6 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
+  BellOff,
+  BellRing,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Flame,
   Footprints,
   HeartPulse,
@@ -9,13 +14,30 @@ import {
   Plus,
   RotateCcw,
   Save,
+  SlidersHorizontal,
+  Smartphone,
+  Sun,
   Trash2,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { formatDisplayDate, shiftDate, todayString } from '../../lib/date';
+import {
+  ALARM_SOUND_LABELS,
+  detectPlatformInfo,
+  getAlarmCapabilities,
+  loadAlarmPrefs,
+  saveAlarmPrefs,
+  workoutAlarm,
+  type AlarmNotifPermission,
+  type AlarmSoundType,
+  type WorkoutAlarmPrefs,
+} from '../../lib/workout/alarm';
 import {
   DAILY_STAIR_GOAL_SECONDS,
   createInitialTimerState,
   estimateStairCalories,
+  evaluateTimerGoalCompletion,
   formatClock,
   getElapsedSeconds,
   getRemainingSeconds,
@@ -42,10 +64,30 @@ export const WorkoutPage: React.FC = () => {
   const [manualMinutes, setManualMinutes] = useState('30');
   const [showManual, setShowManual] = useState(false);
 
-  const today = todayString();
-  const goalSeconds = (profile.dailyStairGoalMin || 30) * 60 || DAILY_STAIR_GOAL_SECONDS;
+  const [alarmPrefs, setAlarmPrefs] = useState<WorkoutAlarmPrefs>(() =>
+    loadAlarmPrefs()
+  );
+  const [showReminderSettings, setShowReminderSettings] = useState(false);
+  const [completionModalOpen, setCompletionModalOpen] = useState(false);
+  const [alarmRinging, setAlarmRinging] = useState(false);
+  const [wakeLockActive, setWakeLockActive] = useState(false);
+  const [notifPermission, setNotifPermission] = useState<AlarmNotifPermission>(
+    () => getAlarmCapabilities().notificationPermission
+  );
 
-  // 运行时每秒刷新表盘显示
+  const platform = useMemo(() => detectPlatformInfo(), []);
+  const capabilities = useMemo(() => getAlarmCapabilities(), []);
+
+  const today = todayString();
+  const goalMinutes = profile.dailyStairGoalMin || 30;
+  const goalSeconds = goalMinutes * 60 || DAILY_STAIR_GOAL_SECONDS;
+
+  // 持久化提醒设置
+  useEffect(() => {
+    saveAlarmPrefs(alarmPrefs);
+  }, [alarmPrefs]);
+
+  // 运行时高频刷新表盘显示
   useEffect(() => {
     if (timer.status !== 'running') return;
     const id = window.setInterval(() => {
@@ -53,6 +95,71 @@ export const WorkoutPage: React.FC = () => {
     }, 250);
     return () => window.clearInterval(id);
   }, [timer.status]);
+
+  // 手机锁屏/切后台回到前台时立即对齐系统时间，并重新申请屏幕常亮
+  useEffect(() => {
+    if (timer.status !== 'running') return;
+    const handleWakeUp = () => {
+      setNowMs(Date.now());
+      if (alarmPrefs.enabled && alarmPrefs.keepAwakeEnabled) {
+        void workoutAlarm.acquireWakeLock().then(setWakeLockActive);
+      }
+    };
+    document.addEventListener('visibilitychange', handleWakeUp);
+    window.addEventListener('focus', handleWakeUp);
+    return () => {
+      document.removeEventListener('visibilitychange', handleWakeUp);
+      window.removeEventListener('focus', handleWakeUp);
+    };
+  }, [alarmPrefs.enabled, alarmPrefs.keepAwakeEnabled, timer.status]);
+
+  // 运动计时期间尝试维持屏幕常亮 (Wake Lock API)
+  useEffect(() => {
+    if (timer.status === 'running' && alarmPrefs.enabled && alarmPrefs.keepAwakeEnabled) {
+      let cancelled = false;
+      void workoutAlarm.acquireWakeLock().then((ok) => {
+        if (!cancelled) setWakeLockActive(ok);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+    setWakeLockActive(false);
+    void workoutAlarm.releaseWakeLock();
+  }, [alarmPrefs.enabled, alarmPrefs.keepAwakeEnabled, timer.status]);
+
+  // 检测计时到达每日目标时长（30 分钟）并触发跨平台结束提醒
+  useEffect(() => {
+    if (timer.status !== 'running') return;
+    const { nextState, justCompleted } = evaluateTimerGoalCompletion(
+      timer,
+      goalSeconds,
+      nowMs
+    );
+    if (!justCompleted) return;
+
+    setTimer(nextState);
+    if (alarmPrefs.enabled) {
+      setCompletionModalOpen(true);
+      setAlarmRinging(true);
+      workoutAlarm.startCompletionAlarm(alarmPrefs, {
+        title: `🎉 爬楼梯 ${goalMinutes} 分钟计时结束！`,
+        body: '今日运动目标已达成，请先放松拉伸并点击打卡记录。',
+        voiceText: `爬楼梯${goalMinutes}分钟计时结束，恭喜达成今日目标，请放松拉伸并记得打卡。`,
+        onAutoStop: () => setAlarmRinging(false),
+      });
+    } else {
+      showToast(`爬楼梯 ${goalMinutes} 分钟已结束，记得点击打卡记录`);
+    }
+  }, [alarmPrefs, goalMinutes, goalSeconds, nowMs, showToast, timer]);
+
+  // 组件卸载清理
+  useEffect(() => {
+    return () => {
+      workoutAlarm.stopAlarm();
+      void workoutAlarm.releaseWakeLock();
+    };
+  }, []);
 
   // 状态持久化，防止切后台或锁屏丢失计时
   useEffect(() => {
@@ -95,15 +202,26 @@ export const WorkoutPage: React.FC = () => {
     return count;
   }, [goalSeconds, today, workoutLogs]);
 
+  const stopAllReminderAlerts = () => {
+    workoutAlarm.stopAlarm();
+    setAlarmRinging(false);
+    setCompletionModalOpen(false);
+  };
+
   const handleToggleRun = () => {
     const t = Date.now();
     setNowMs(t);
+    if (timer.status !== 'running' && alarmPrefs.enabled && alarmPrefs.soundEnabled) {
+      // 同步在用户点击回调内解锁 iOS Safari / 鸿蒙浏览器音频通道
+      workoutAlarm.primeMedia(alarmPrefs.soundType);
+    }
     setTimer((cur) =>
       cur.status === 'running' ? pauseTimer(cur, t) : startTimer(cur, t)
     );
   };
 
   const handleReset = () => {
+    stopAllReminderAlerts();
     setTimer((cur) => createInitialTimerState(cur.mode));
     setNowMs(Date.now());
   };
@@ -117,6 +235,7 @@ export const WorkoutPage: React.FC = () => {
   };
 
   const handleSaveSession = async () => {
+    stopAllReminderAlerts();
     const t = Date.now();
     const paused = timer.status === 'running' ? pauseTimer(timer, t) : timer;
     const secs = getElapsedSeconds(paused, t);
@@ -156,6 +275,45 @@ export const WorkoutPage: React.FC = () => {
     setShowManual(false);
   };
 
+  const handleTestReminder = () => {
+    const activePrefs: WorkoutAlarmPrefs = {
+      ...alarmPrefs,
+      enabled: true,
+    };
+    workoutAlarm.playSingleAlert(activePrefs, {
+      title: '🔔 爬楼梯结束提醒试听',
+      body: `已为 ${platform.label} 开启铃声、语音与页内弹窗提醒。`,
+      voiceText: '爬楼梯三十分钟计时结束提醒试听，祝你锻炼顺利。',
+    });
+    const activeParts = [
+      activePrefs.soundEnabled ? '铃声' : null,
+      activePrefs.voiceEnabled && capabilities.supportsVoice ? '语音' : null,
+      activePrefs.vibrateEnabled && capabilities.supportsVibration ? '震动' : null,
+      notifPermission === 'granted' ? '系统通知' : null,
+    ].filter(Boolean);
+    showToast(
+      `已试听结束提醒（${activeParts.length > 0 ? activeParts.join(' + ') : '页内弹窗'}）`
+    );
+  };
+
+  const handleRequestNotifPermission = async () => {
+    const res = await workoutAlarm.requestNotificationPermission();
+    setNotifPermission(res);
+    if (res === 'granted') {
+      setAlarmPrefs((prev) => ({ ...prev, notificationEnabled: true }));
+      showToast('已授权系统通知提醒');
+    } else if (res === 'denied') {
+      showToast('浏览器通知权限被拒绝，可改用铃声 + 语音 + 页内弹窗', 'info');
+    }
+  };
+
+  const updatePref = <K extends keyof WorkoutAlarmPrefs>(
+    key: K,
+    value: WorkoutAlarmPrefs[K]
+  ) => {
+    setAlarmPrefs((prev) => ({ ...prev, [key]: value }));
+  };
+
   // 环形刻度计算
   const dialRadius = 104;
   const dialCircumference = 2 * Math.PI * dialRadius;
@@ -170,6 +328,14 @@ export const WorkoutPage: React.FC = () => {
       ? formatClock(remainingSeconds)
       : formatClock(elapsedSeconds);
 
+  const channelChips = [
+    alarmPrefs.soundEnabled ? '铃声' : null,
+    alarmPrefs.voiceEnabled && capabilities.supportsVoice ? '语音播报' : null,
+    alarmPrefs.vibrateEnabled && capabilities.supportsVibration ? '震动' : null,
+    !platform.isMobile ? '标签页闪烁' : '页内强弹窗',
+    notifPermission === 'granted' && alarmPrefs.notificationEnabled ? '系统通知' : null,
+  ].filter(Boolean);
+
   return (
     <div className="space-y-6">
       {/* 顶部标题与今日进度 */}
@@ -179,7 +345,7 @@ export const WorkoutPage: React.FC = () => {
             爬楼梯锻炼
           </h1>
           <p className="mt-1 text-xs text-[#7A7066]">
-            每日目标 {profile.dailyStairGoalMin || 30} 分钟 · 支持多次分段累计完成
+            每日目标 {goalMinutes} 分钟 · 支持多次分段累计完成与跨设备结束提醒
           </p>
         </div>
 
@@ -197,8 +363,7 @@ export const WorkoutPage: React.FC = () => {
           >
             <CheckCircle2 className="h-4 w-4" />
             <span>
-              今日 {Math.floor(todayCompletedSeconds / 60)} /{' '}
-              {profile.dailyStairGoalMin || 30} 分钟
+              今日 {Math.floor(todayCompletedSeconds / 60)} / {goalMinutes} 分钟
             </span>
           </div>
         </div>
@@ -206,7 +371,7 @@ export const WorkoutPage: React.FC = () => {
 
       {/* 主计时器大卡片 */}
       <div className="rounded-3xl border border-[#E8E0D5] bg-white p-6 shadow-2xs sm:p-8">
-        <div className="mx-auto flex max-w-md flex-col items-center">
+        <div className="mx-auto flex max-w-lg flex-col items-center">
           {/* 模式切换 */}
           <div className="mb-6 inline-flex rounded-xl bg-[#F3EDE4] p-1">
             <button
@@ -218,7 +383,7 @@ export const WorkoutPage: React.FC = () => {
                   : 'text-[#7A7066]'
               }`}
             >
-              30 分钟倒计时
+              {goalMinutes} 分钟倒计时
             </button>
             <button
               type="button"
@@ -260,7 +425,7 @@ export const WorkoutPage: React.FC = () => {
 
             <div className="absolute inset-0 flex flex-col items-center justify-center">
               <span className="text-[11px] font-medium tracking-wider text-[#7A7066]">
-                {timer.mode === 'countdown' ? '距离 30 分钟剩余' : '本次已爬楼梯'}
+                {timer.mode === 'countdown' ? `距离 ${goalMinutes} 分钟剩余` : '本次已爬楼梯'}
               </span>
               <span className="mt-1 font-mono text-5xl font-bold tracking-tight text-[#2D2823]">
                 {displayClock}
@@ -332,6 +497,228 @@ export const WorkoutPage: React.FC = () => {
             <p className="mt-1.5 text-center text-xs text-[#8D5B50]">
               保持微喘但仍能说出完整短句的匀速节奏，兼顾高效燃脂与心肺安全；上楼全脚掌踩实，下楼可乘电梯减轻膝盖压力。
             </p>
+          </div>
+
+          {/* 计时结束提醒控制栏（适配 Mac / Windows / 安卓 / 苹果 / 鸿蒙） */}
+          <div className="mt-4 w-full rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0]/85 p-3.5 sm:p-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  {alarmPrefs.enabled ? (
+                    <BellRing className="h-4 w-4 shrink-0 text-[#5C7C5E]" />
+                  ) : (
+                    <BellOff className="h-4 w-4 shrink-0 text-[#7A7066]" />
+                  )}
+                  <span className="text-sm font-semibold text-[#2D2823]">
+                    计时结束提醒
+                  </span>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-medium text-[#5C7C5E] ring-1 ring-[#E8E0D5]">
+                    <Smartphone className="h-3 w-3" />
+                    {platform.label}
+                  </span>
+                  {wakeLockActive && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#C98A3E]/15 px-2 py-0.5 text-[10px] font-medium text-[#9F6824]">
+                      <Sun className="h-3 w-3" />
+                      屏幕常亮中
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 text-xs text-[#7A7066]">
+                  {alarmPrefs.enabled
+                    ? `到 ${goalMinutes} 分钟将触发：${channelChips.join(' · ') || '页内强弹窗'}`
+                    : '已关闭结束提醒，仅静默计时'}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleTestReminder}
+                  className="inline-flex items-center gap-1 rounded-xl border border-[#E8E0D5] bg-white px-3 py-1.5 text-xs font-medium text-[#2D2823] transition hover:border-[#5C7C5E] hover:text-[#5C7C5E]"
+                >
+                  <Volume2 className="h-3.5 w-3.5 text-[#5C7C5E]" />
+                  试听提醒
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowReminderSettings((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-[#E8E0D5] bg-white px-3 py-1.5 text-xs font-medium text-[#2D2823] transition hover:bg-[#F3EDE4]"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-[#7A7066]" />
+                  提醒设置
+                  {showReminderSettings ? (
+                    <ChevronUp className="h-3.5 w-3.5 text-[#7A7066]" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5 text-[#7A7066]" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={alarmPrefs.enabled}
+                  onClick={() => updatePref('enabled', !alarmPrefs.enabled)}
+                  className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                    alarmPrefs.enabled
+                      ? 'bg-[#5C7C5E] text-white'
+                      : 'border border-[#E8E0D5] bg-white text-[#7A7066]'
+                  }`}
+                >
+                  {alarmPrefs.enabled ? '已开启' : '已关闭'}
+                </button>
+              </div>
+            </div>
+
+            {showReminderSettings && (
+              <div className="mt-3.5 space-y-3 border-t border-[#E8E0D5] pt-3.5 text-xs">
+                {/* 铃声与音色选择 */}
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-[#2D2823]">
+                    <input
+                      type="checkbox"
+                      checked={alarmPrefs.soundEnabled}
+                      onChange={(e) =>
+                        updatePref('soundEnabled', e.target.checked)
+                      }
+                      className="h-4 w-4 rounded accent-[#5C7C5E]"
+                    />
+                    提示铃声（循环响铃直到手动确认）
+                  </label>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {(Object.keys(ALARM_SOUND_LABELS) as AlarmSoundType[]).map(
+                      (sound) => (
+                        <button
+                          key={sound}
+                          type="button"
+                          onClick={() => {
+                            updatePref('soundType', sound);
+                            workoutAlarm.playSingleAlert({
+                              ...alarmPrefs,
+                              enabled: true,
+                              soundEnabled: true,
+                              voiceEnabled: false,
+                              vibrateEnabled: false,
+                              notificationEnabled: false,
+                              soundType: sound,
+                            });
+                          }}
+                          className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
+                            alarmPrefs.soundType === sound
+                              ? 'bg-[#5C7C5E] text-white'
+                              : 'border border-[#E8E0D5] bg-white text-[#7A7066] hover:text-[#2D2823]'
+                          }`}
+                        >
+                          {ALARM_SOUND_LABELS[sound]}
+                        </button>
+                      )
+                    )}
+                  </div>
+                </div>
+
+                {/* 语音播报 & 震动 & 屏幕常亮 */}
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <label className="flex cursor-pointer items-center justify-between rounded-xl bg-white px-3 py-2 ring-1 ring-[#E8E0D5]">
+                    <span className="font-medium text-[#2D2823]">
+                      中文语音播报
+                      {!capabilities.supportsVoice && (
+                        <span className="ml-1 text-[10px] font-normal text-[#7A7066]">
+                          (当前浏览器不支持)
+                        </span>
+                      )}
+                    </span>
+                    <input
+                      type="checkbox"
+                      disabled={!capabilities.supportsVoice}
+                      checked={
+                        capabilities.supportsVoice && alarmPrefs.voiceEnabled
+                      }
+                      onChange={(e) =>
+                        updatePref('voiceEnabled', e.target.checked)
+                      }
+                      className="h-4 w-4 rounded accent-[#5C7C5E]"
+                    />
+                  </label>
+
+                  <label className="flex cursor-pointer items-center justify-between rounded-xl bg-white px-3 py-2 ring-1 ring-[#E8E0D5]">
+                    <span className="font-medium text-[#2D2823]">
+                      手机震动提醒
+                      {!capabilities.supportsVibration && (
+                        <span className="ml-1 text-[10px] font-normal text-[#7A7066]">
+                          (安卓/鸿蒙支持)
+                        </span>
+                      )}
+                    </span>
+                    <input
+                      type="checkbox"
+                      disabled={!capabilities.supportsVibration}
+                      checked={
+                        capabilities.supportsVibration &&
+                        alarmPrefs.vibrateEnabled
+                      }
+                      onChange={(e) =>
+                        updatePref('vibrateEnabled', e.target.checked)
+                      }
+                      className="h-4 w-4 rounded accent-[#5C7C5E]"
+                    />
+                  </label>
+
+                  <label className="flex cursor-pointer items-center justify-between rounded-xl bg-white px-3 py-2 ring-1 ring-[#E8E0D5]">
+                    <span className="font-medium text-[#2D2823]">
+                      运动时保持屏幕常亮
+                      {!capabilities.supportsWakeLock ||
+                      !capabilities.isSecureContext ? (
+                        <span className="ml-1 text-[10px] font-normal text-[#7A7066]">
+                          (需 HTTPS/本机)
+                        </span>
+                      ) : null}
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={alarmPrefs.keepAwakeEnabled}
+                      onChange={(e) =>
+                        updatePref('keepAwakeEnabled', e.target.checked)
+                      }
+                      className="h-4 w-4 rounded accent-[#5C7C5E]"
+                    />
+                  </label>
+
+                  <div className="flex items-center justify-between rounded-xl bg-white px-3 py-2 ring-1 ring-[#E8E0D5]">
+                    <span className="font-medium text-[#2D2823]">
+                      系统桌面/横幅通知
+                    </span>
+                    {!capabilities.isSecureContext ? (
+                      <span className="text-[10px] text-[#7A7066]">
+                        HTTP 降级为页内强提醒
+                      </span>
+                    ) : notifPermission === 'granted' ? (
+                      <span className="rounded-full bg-[#5C7C5E]/15 px-2 py-0.5 text-[10px] font-medium text-[#3F5D41]">
+                        已授权
+                      </span>
+                    ) : notifPermission === 'denied' ? (
+                      <span className="text-[10px] text-[#B85D43]">
+                        已在浏览器禁用
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleRequestNotifPermission()}
+                        className="rounded-lg bg-[#5C7C5E]/12 px-2.5 py-1 text-[11px] font-medium text-[#5C7C5E] hover:bg-[#5C7C5E]/20"
+                      >
+                        点击授权
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* 当前设备专属适配说明 */}
+                <div className="rounded-xl border border-[#5C7C5E]/25 bg-[#F4F8F4] px-3 py-2.5 text-[11px] leading-relaxed text-[#3F5D41]">
+                  <strong>{platform.label}适配说明：</strong>
+                  {platform.tip}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -420,6 +807,76 @@ export const WorkoutPage: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* 计时结束全屏强提醒弹窗（通过 Portal 挂载到 body，切到其他标签页也能直接弹出） */}
+      {completionModalOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="爬楼梯计时结束提醒"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#2D2823]/55 p-4 backdrop-blur-xs"
+          >
+            <div className="w-full max-w-md rounded-3xl border border-[#E8E0D5] bg-white p-6 text-center shadow-2xl">
+              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#5C7C5E]/15 text-[#5C7C5E]">
+                <BellRing
+                  className={`h-8 w-8 ${alarmRinging ? 'animate-bounce' : ''}`}
+                />
+              </div>
+
+              <h2 className="mt-4 text-xl font-bold text-[#2D2823]">
+                🎉 爬楼梯 {goalMinutes} 分钟计时结束！
+              </h2>
+              <p className="mt-1.5 text-sm text-[#7A7066]">
+                本次已计{' '}
+                <span className="font-semibold text-[#2D2823]">
+                  {formatClock(elapsedSeconds)}
+                </span>
+                ，估算消耗{' '}
+                <span className="font-semibold text-[#C98A3E]">
+                  {estimateStairCalories(profile.currentWeightKg, elapsedSeconds)} kcal
+                </span>
+              </p>
+
+              {alarmRinging && (
+                <div className="mt-4 flex items-center justify-center gap-2 rounded-2xl border border-[#C98A3E]/30 bg-[#FFFBF5] px-3 py-2 text-xs font-medium text-[#9F6824]">
+                  <span>正在响铃/震动提醒中…</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      workoutAlarm.stopAlarm();
+                      setAlarmRinging(false);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-0.5 text-[11px] font-semibold text-[#2D2823] ring-1 ring-[#E8E0D5] hover:bg-[#F3EDE4]"
+                  >
+                    <VolumeX className="h-3 w-3" />
+                    先静音
+                  </button>
+                </div>
+              )}
+
+              <div className="mt-6 flex flex-col gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => void handleSaveSession()}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#5C7C5E] px-5 py-3.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#4E6B50]"
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  停止提醒并立即打卡
+                </button>
+                <button
+                  type="button"
+                  onClick={stopAllReminderAlerts}
+                  className="inline-flex w-full items-center justify-center rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0] px-5 py-3 text-xs font-medium text-[#7A7066] transition hover:bg-[#F3EDE4] hover:text-[#2D2823]"
+                >
+                  关闭提醒（暂不打卡）
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

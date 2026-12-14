@@ -48,7 +48,9 @@ const MainShell: React.FC = () => {
     <Layout>
       {activeTab === 'diet' && <DietPage />}
       {activeTab === 'foods' && <FoodsPage />}
-      {activeTab === 'workout' && <WorkoutPage />}
+      <div className={activeTab === 'workout' ? '' : 'hidden'}>
+        <WorkoutPage />
+      </div>
       {activeTab === 'analytics' && <AnalyticsPage />}
     </Layout>
   );
