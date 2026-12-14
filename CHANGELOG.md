@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+- 完善 **GitHub 多人协作与团队操作规范**：
+  - 全面更新 `README.md` 与 `CONTRIBUTING.md`：补全五大业务模块、仓库协作者授权与 `main` 分支保护设置、`Conventional Commits` 规范、业务与数据库迁移红线，以及 SemVer 发版流程。
+  - 新增团队工程实操手册 `docs/TEAM_OPERATIONS_GUIDE.md`：涵盖双终端全栈联调、SQLite 安全迁移模板、Android Gradle JDK 21 避坑与打包步骤、Watch BlueOS 3.0 导入规范与阿里云部署健康检查。
+  - 升级 `.github/PULL_REQUEST_TEMPLATE.md`、新增 `.github/CODEOWNERS` 并优化 `.gitignore`（忽略 `android/.idea` 与 `android/local.properties`）。
 - 新增 **食物热量总库全量增删改查（CRUD）**：支持多端云同步的「食物热量总库」，可直接新增、编辑、删除总库条目或一键恢复默认国标第 6 版 83 项标准库。
 - 新增 **独立「喝水提醒」模块**（位于「食物热量库」与「爬楼梯锻炼」之间）：支持自定义每天目标水量、喝水次数、按次数均分提醒时刻表与手机端推送（浏览器弹窗/语音/通知 + 安卓 APK 原生 `AlarmManager` 后台定时推送并镜像至 vivo 手表），附带今日及近 7/30 天饮水统计柱状图。
 - 新增 **蒸米饭系数公式与 AI 一日三餐菜谱规划**：在饮食公式中新增「蒸米饭系数（默认 ×1.5，仅生米有效）」，选配或记入生米饭时自动算出生米需加水量与熟米饭参考重；支持点击「AI 规划今日三餐菜谱与做法」直接调用阿里云百炼大模型生成早中晚具体菜名、用料与步骤做法（离线时自动降级内置菜谱引擎）。

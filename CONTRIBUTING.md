@@ -1,84 +1,140 @@
-# 多人协作与版本管理指南 (Contributing Guide)
+# 多人协作与 GitHub 操作规范 (Contributing Guide)
 
-欢迎一起维护和迭代 **轻步健身 · FitJournal**！为保证多人并行开发代码不冲突、线上服务器稳定可用，请统一遵守以下协作与版本规范。
+欢迎一起维护和迭代 **轻步健身 · FitJournal**！为保证多人并行开发代码不冲突、线上服务器稳定、以及多端（Web / SQLite 后端 / Android APK / vivo WATCH GT 2）兼容不回退，请所有协作者严格遵守本规范。
 
 ---
 
-## 1. 本地开发环境启动
+## 一、GitHub 仓库权限与分支保护设置（管理员必配）
 
-要求：**Node.js >= 22**
+仓库所有者（`@1125019169-hue`）邀请新成员加入前，建议在 GitHub 仓库完成以下一次配置：
+
+1. **添加协作者（Collaborators）**：
+   - 打开仓库 **Settings → Collaborators → Add people**。
+   - 输入成员 GitHub 用户名或邮箱发送邀请，推荐授予 **`Write`** 权限（成员可创建功能分支与发起 PR，由管理员或 Code Owner 审核后合入 `main`）。
+2. **保护 `main` 主分支（Branch Protection Rule）**：
+   - 打开 **Settings → Branches → Add branch protection rule**，Branch name pattern 填 `main`，建议勾选：
+     - `Require a pull request before merging`（禁止任何人绕过 PR 直接向 `main` 推送代码）
+     - `Require approvals`（至少 1 位协作者 / `@1125019169-hue` 审核通过，已配置 `.github/CODEOWNERS`）
+     - `Require status checks to pass before merging` → 选中 **`Test & Build (Node 22)`**（即 `.github/workflows/ci.yml` 中的 `npm run test` + `npm run build`）
+     - 保持禁用 Force Push 与删除分支。
+3. **Issue 分类标签建议**：
+   - 提交 Bug 或需求时优先使用 [Issue 模板](.github/ISSUE_TEMPLATE/)，并按模块打标：`feat`、`bug`、`backend`、`android`、`watch-blueos`、`docs`。
+
+---
+
+## 二、新成员上手与标准 Git 协作流程
+
+### 1. 首次拉取与本地自检
+
+要求本机安装 **Node.js >= 22**（项目后端依赖原生 `node:sqlite`）：
 
 ```bash
-npm install
-npm run test      # 运行全部前后端单元测试与集成测试
-npm run build     # TypeScript 类型检查 + Vite/PWA 生产构建
-npm run server    # (可选) 在 3001 端口启动本地 Node + SQLite 自建后端
-npm run dev       # 启动前端开发服务器 (http://localhost:5173)
+git clone https://github.com/1125019169-hue/fit-journal.git
+cd fit-journal
+npm ci
+npm run test && npm run build
 ```
 
----
+> 本地开发与双终端联调、Android JDK 21 打包及手表伴侣导入细节，请查阅 [团队开发与运维操作手册](docs/TEAM_OPERATIONS_GUIDE.md)。
 
-## 2. Git 分支管理规范
+### 2. 分支命名规范
 
-- **`main`**：主发布分支，始终保持可随时构建与上线状态。**禁止直接在 `main` 上做未测试的实验性提交。**
-- **功能分支 (`feat/<名称>`)**：开发新功能时从最新 `main` 拉取，例如 `feat/strength-training`、`feat/dark-mode`。
-- **修复分支 (`fix/<名称>`)**：修复 Bug 时拉取，例如 `fix/ocr-serving-unit`。
-- **文档分支 (`docs/<名称>`)**：仅修改文档时使用，例如 `docs/update-readme`。
+所有开发都必须基于最新 `main` 拉取独立短分支，**一个 PR 只解决一件事**：
 
-### 日常协作流程
+| 前缀 | 用途 | 示例 |
+| :--- | :--- | :--- |
+| `feat/` | 新增业务功能 | `feat/water-export-csv`、`feat/watch-ble-sync` |
+| `fix/` | 修复缺陷 | `fix/ocr-serving-unit`、`fix/water-timezone` |
+| `refactor/` | 重构或性能优化（不改变对外行为） | `refactor/diet-planner-cache` |
+| `docs/` | 仅修改 README、操作手册或注释 | `docs/update-ops-guide` |
+| `chore/` | 依赖升级、CI、构建脚本或配置 | `chore/bump-capacitor-deps` |
+
+### 3. 日常开发、同步与发起 Pull Request
 
 ```bash
+# 1. 每次切新分支前先同步最新 main
 git checkout main
 git pull origin main
 git checkout -b feat/your-feature
 
-# 开发并完成自测后提交
+# 2. 开发并在本地跑通全部测试与类型检查
 npm run test && npm run build
-git add .
+
+# 3. 确认无误后按规范提交（严禁提交 .env.local、*.db、android/local.properties 等）
+git status -s
+git add <具体改动文件>
 git commit -m "feat: 简明描述本次改动"
+
+# 4. 如果远端 main 在你开发期间已有新提交，先变基解决冲突
+git fetch origin
+git rebase origin/main
+npm run test && npm run build
+
+# 5. 推送分支到 GitHub，并在网页端发起 PR
 git push -u origin feat/your-feature
 ```
 
-然后在 GitHub 上发起 **Pull Request (PR)** 合入 `main`，待 CI 检查（`.github/workflows/ci.yml`）全绿后再合并。
+### 4. PR 审核与合并规则
+
+1. 按 [PR 模板](.github/PULL_REQUEST_TEMPLATE.md) 勾选影响范围与自检项；若包含新功能、接口变更或破坏性改动，**必须同步更新 `CHANGELOG.md` 的 `[Unreleased]` 区块**。
+2. 等待 GitHub Actions **`CI / Test & Build (Node 22)`** 全绿，且经过至少 1 位维护者 Review 通过后再合并。
+3. 合并方式推荐 **Squash and merge**，保持 `main` 历史线性整洁；合并后请及时删除已合入的远端与本地功能分支。
 
 ---
 
-## 3. 提交信息规范 (Conventional Commits)
+## 三、提交信息规范 (Conventional Commits)
 
-请使用以下前缀保持提交历史清晰、便于生成更新日志：
+统一使用英文前缀 + 简洁中文或英文描述：
 
 - `feat:` 新增功能（对应次版本号 +1，如 `v1.1.0`）
 - `fix:` 修复问题（对应修订号 +1，如 `v1.0.1`）
 - `refactor:` 代码重构（不影响外部功能）
 - `docs:` 文档与注释更新
-- `test:` 补充或修正测试
+- `test:` 补充或修正单元测试 / 集成测试
 - `chore:` 构建配置、依赖或脚本维护
 
 ---
 
-## 4. 版本号与发布流程 (Release & Changelog)
+## 四、业务与工程红线（Review 必查）
 
-版本号遵循 **语义化版本 `vMAJOR.MINOR.PATCH`**：
+修改任何代码时，请勿破坏以下核心领域约束：
 
-1. 在 `CHANGELOG.md` 的 `[Unreleased]` 下整理好本期所有更新内容，并将其定版为新版本号（如 `## [v1.1.0] - YYYY-MM-DD`）。
-2. 同步更新 `package.json` 中的 `"version"` 字段并提交到 `main`。
-3. 打上带附注的 Git Tag 并推送到 GitHub：
-   ```bash
-   git tag -a v1.1.0 -m "Release v1.1.0: 简述核心更新"
-   git push origin v1.1.0
-   ```
-4. 在 GitHub 仓库页面打开 **Releases → Draft a new release**，选择新 Tag 并填入该版本的更新说明，发布正式 Release。
-5. 如需同步更新到阿里云生产服务器：
-   ```bash
-   bash deploy/deploy-to-aliyun.sh <服务器IP>
-   ```
-   *(注：数据库位于 `/var/lib/fit-journal/fitjournal.db`，独立于 `/opt/fit-journal`，重复部署不会影响任何用户历史数据。)*
+1. **饮食与食物库不变量**：
+   - 食物类别严格限定三类：**`主食类` (`staple`) / `肉蛋类` (`meat_egg`) / `蔬菜类` (`vegetable`)**。
+   - 智能配餐严格保持 **`① 主食吃够碳水 → ② 肉蛋类填充蛋白与脂肪 → ③ 蔬菜类适当补充`** 的优先级，且自动跳过每 100g 宏量营养素之和异常（> 105g）的条目。
+   - **蒸米饭系数（`rice_water_ratio`）仅对生米有效**，严禁误作用到熟白米饭或非大米食材上。
+2. **爬楼梯安全提示**：
+   - 爬楼梯计时器正下方必须醒目展示 **`110 ~ 150 BPM`** 建议心率提示，不可删除或弱化。
+3. **本地时区日期规范**：
+   - 所有打卡日期键（饮食 / 喝水 / 运动 / 体重）必须使用基于本地时区的 `YYYY-MM-DD`（复用 `src/lib/date.ts`），**禁止使用 `new Date().toISOString().slice(0, 10)`**（UTC 时区会导致东八区早 8 点前日期错乱）。
+4. **SQLite 生产库平滑迁移**：
+   - 任何表结构字段新增都必须在 [`server/db.mjs`](server/db.mjs) 中使用 `PRAGMA table_info(<table>)` 检测后再幂等执行 `ALTER TABLE`，**严禁删表重建、覆盖 `/var/lib/fit-journal/fitjournal.db` 或在生产环境创建测试垃圾账号**。
+5. **Android 构建工具链**：
+   - 修改前端或原生插件后若要验证 Android APK，Gradle 8.11.1 必须使用 **JDK 21**，并在发布 Web 版前重新执行一次 `npm run build`（防止 `VITE_API_BASE` 写死影响同源 Web 部署）。
 
 ---
 
-## 5. 邀请新协作者与密钥安全红线
+## 五、版本号管理与 GitHub Release 发版流程
 
-- **添加成员**：仓库管理员打开 GitHub 仓库的 **Settings → Collaborators → Add people**，输入协作者的 GitHub 用户名或邮箱即可授权共同编辑。
-- **安全红线**：
-  - 严禁将 `.env.local`、`vision.env`、任何真实 API Key（百炼/智谱/Supabase）、SSH 私钥或 `.db` 数据库文件提交到 Git！
-  - 所有敏感配置均通过服务器环境变量或本地未跟踪文件注入。
+版本号遵循 **语义化版本 `vMAJOR.MINOR.PATCH`**：
+
+1. 在 [`CHANGELOG.md`](CHANGELOG.md) 中把 `## [Unreleased]` 下的条目归档到新版本标题（如 `## [v1.1.0] - YYYY-MM-DD`），并在文件顶部保留空的 `## [Unreleased]`。
+2. 同步更新 [`package.json`](package.json) 的 `"version"` 字段，通过 PR 合入 `main`。
+3. 拉取最新 `main` 后打上带附注的 Git Tag 并推送到 GitHub：
+   ```bash
+   git checkout main && git pull origin main
+   git tag -a v1.1.0 -m "Release v1.1.0: 简述本版核心更新"
+   git push origin v1.1.0
+   ```
+4. 在 GitHub 仓库打开 **Releases → Draft a new release**，选择新 Tag `v1.1.0`，从 `CHANGELOG.md` 复制更新说明并发布（如同步产出经过验证的安卓安装包，可按需作为 Release Asset 附件上传）。
+5. 生产服务器上上线详见 [团队开发与运维操作手册 · 第六章](docs/TEAM_OPERATIONS_GUIDE.md)。
+
+---
+
+## 六、密钥与安全红线
+
+- **绝对禁止提交到 Git 的文件**：
+  - `.env`、`.env.local`、`vision.env`（包含阿里云百炼 / 智谱 / Supabase 等真实 Key）
+  - 任何 SSH 私钥、服务器密码、数据库文件（`*.db` / `*.sqlite*`）
+  - 本机 IDE 临时路径文件（`android/local.properties`、`android/.idea/`、Release 签名 `*.jks` / `*.keystore`）与 `release/*.apk`
+- 若误将敏感信息写入某次提交，**立即轮换对应密钥**并联系仓库管理员处理历史记录，切勿仅靠新增一次删除提交草草了事。
