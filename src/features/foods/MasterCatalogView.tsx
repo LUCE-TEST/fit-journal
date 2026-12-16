@@ -27,9 +27,9 @@ import {
 import { FoodFormModal } from './FoodFormModal';
 
 const CAT_BADGE_STYLE: Record<FoodCategory, string> = {
-  staple: 'bg-[#C98A3E]/14 text-[#9F6824]',
-  meat_egg: 'bg-[#B85D43]/14 text-[#98422B]',
-  vegetable: 'bg-[#5C7C5E]/14 text-[#3F5D41]',
+  staple: 'bg-carbs/14 text-carbs-strong',
+  meat_egg: 'bg-protein/14 text-protein-strong',
+  vegetable: 'bg-accent/14 text-accent-strong',
 };
 
 function toEditableFoodItem(entry: MasterFoodEntry): FoodItem {
@@ -202,134 +202,130 @@ export const MasterCatalogView: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      {/* 权威数据来源说明 + 总库增改重置操作 */}
-      <div className="flex flex-col gap-3 rounded-3xl border border-[#5C7C5E]/25 bg-[#F4F8F4] p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#5C7C5E] text-white">
-            <BookOpenCheck className="h-5 w-5" />
-          </div>
-          <div>
-            <div className="text-sm font-semibold text-[#2D2823]">
-              日常食物热量参考总库（{masterFoods.length} 项 · 支持增删改查）
-            </div>
-            <p className="mt-0.5 text-xs text-[#516652]">
-              初始数据来源：{MASTER_CATALOG_SOURCE}。你可以自由新增、编辑或删除总库条目，也可随时拉取到「我的饮食库」。
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {vegCountInMine === 0 && (
-            <button
-              type="button"
-              disabled={pulling}
-              onClick={() => void handlePullQuickVeg()}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#5C7C5E] px-3 py-2 text-xs font-medium text-white transition hover:bg-[#4E6B50] disabled:opacity-60"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              拉取常用 5 种蔬菜
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              setEditingEntry(null);
-              setFormOpen(true);
-            }}
-            className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#5C7C5E] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#4E6B50]"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            新增总库食物
-          </button>
-          <button
-            type="button"
-            disabled={resetting}
-            onClick={() => void handleResetDefault()}
-            title="恢复默认国标第6版 83 项总库"
-            className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#D4DFD4] bg-white px-3 py-2 text-xs font-medium text-[#7A7066] hover:text-[#2D2823] disabled:opacity-50"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            恢复默认总库
-          </button>
-        </div>
-      </div>
-
-      {/* 搜索与三分类筛选 */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="relative flex-1">
-          <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#7A7066]" />
+      {/* 搜索与三分类筛选置顶优先展示 */}
+      <div className="space-y-3">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
           <input
             type="text"
+            aria-label="搜索食物热量总库"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="搜索总库食物（如 牛腱子、红薯、西兰花、生重/熟重）..."
-            className="w-full rounded-2xl border border-[#E8E0D5] bg-white py-2.5 pl-10 pr-4 text-sm outline-none focus:border-[#5C7C5E]"
+            className="field pl-10"
           />
         </div>
 
-        <div className="inline-flex flex-wrap rounded-2xl border border-[#E8E0D5] bg-[#F3EDE4] p-1">
-          {(
-            [
-              { id: 'all', label: `全部 (${masterFoods.length})` },
-              { id: 'staple', label: `主食类 (${catalogCounts.staple})` },
-              { id: 'meat_egg', label: `肉蛋类 (${catalogCounts.meat_egg})` },
-              { id: 'vegetable', label: `蔬菜类 (${catalogCounts.vegetable})` },
-            ] as const
-          ).map((tab) => (
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="segmented flex-wrap" role="group" aria-label="总库分类筛选">
+            {(
+              [
+                { id: 'all', label: `全部 (${masterFoods.length})` },
+                { id: 'staple', label: `主食 (${catalogCounts.staple})` },
+                { id: 'meat_egg', label: `肉蛋 (${catalogCounts.meat_egg})` },
+                {
+                  id: 'vegetable',
+                  label: `蔬菜 (${catalogCounts.vegetable})`,
+                },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                aria-pressed={foodsCatalogCategory === tab.id}
+                onClick={() => setFoodsCatalogCategory(tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {vegCountInMine === 0 && (
+              <button
+                type="button"
+                disabled={pulling}
+                onClick={() => void handlePullQuickVeg()}
+                className="btn btn-primary btn-sm"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                拉取常用 5 种蔬菜
+              </button>
+            )}
             <button
-              key={tab.id}
               type="button"
-              onClick={() => setFoodsCatalogCategory(tab.id)}
-              className={`rounded-xl px-3 py-1.5 text-xs font-medium transition ${
-                foodsCatalogCategory === tab.id
-                  ? 'bg-white text-[#2D2823] shadow-2xs'
-                  : 'text-[#7A7066]'
-              }`}
+              onClick={() => {
+                setEditingEntry(null);
+                setFormOpen(true);
+              }}
+              className="btn btn-secondary btn-sm"
             >
-              {tab.label}
+              <Plus className="h-3.5 w-3.5 text-accent" />
+              新增总库条目
             </button>
-          ))}
+            <button
+              type="button"
+              disabled={resetting}
+              onClick={() => void handleResetDefault()}
+              title="恢复默认国标第6版 83 项总库"
+              className="inline-flex min-h-9 items-center gap-1 rounded-full px-3 text-xs font-medium text-muted hover:bg-sunken hover:text-ink disabled:opacity-50"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              恢复默认
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* 批量多选操作栏 */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E8E0D5] bg-white px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-2 text-xs text-[#7A7066]">
-          <button
-            type="button"
-            disabled={pullableVisibleEntries.length === 0}
-            onClick={handleSelectAllVisible}
-            className="rounded-lg border border-[#E8E0D5] bg-[#F8F5F0] px-2.5 py-1 font-medium text-[#2D2823] hover:bg-[#F3EDE4] disabled:opacity-45"
-          >
-            全选当前未拉取项 ({pullableVisibleEntries.length})
-          </button>
-          {selectedEntries.length > 0 && (
+      {/* 批量操作栏：勾选后才出现，降低默认界面复杂度 */}
+      {selectedEntries.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-accent-line bg-accent-soft px-4 py-2.5">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-semibold text-accent-strong">
+              已选 {selectedEntries.length} 项待拉取食物
+            </span>
+            <button
+              type="button"
+              disabled={pullableVisibleEntries.length === 0}
+              onClick={handleSelectAllVisible}
+              className="min-h-8 rounded-full border border-accent-line bg-surface px-3 font-medium text-ink hover:border-accent disabled:opacity-45"
+            >
+              全选当前未拉取 ({pullableVisibleEntries.length})
+            </button>
             <button
               type="button"
               onClick={handleClearChecks}
-              className="rounded-lg px-2 py-1 text-[#7A7066] hover:text-[#2D2823]"
+              className="min-h-8 rounded-full px-2.5 font-medium text-muted hover:text-ink"
             >
-              清空勾选
+              清空
             </button>
-          )}
-        </div>
+          </div>
 
-        <button
-          type="button"
-          disabled={selectedEntries.length === 0 || pulling}
-          onClick={() => void handlePullBatch(selectedEntries)}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[#5C7C5E] px-4 py-2 text-xs font-medium text-white transition hover:bg-[#4E6B50] disabled:opacity-45"
-        >
-          <Download className="h-3.5 w-3.5" />
-          {pulling
-            ? '正在拉取...'
-            : `一键拉取选中 (${selectedEntries.length}) 到我的饮食库`}
-        </button>
+          <button
+            type="button"
+            disabled={pulling}
+            onClick={() => void handlePullBatch(selectedEntries)}
+            className="btn btn-primary btn-sm"
+          >
+            <Download className="h-3.5 w-3.5" />
+            {pulling
+              ? '正在拉取...'
+              : `一键拉取选中 (${selectedEntries.length})`}
+          </button>
+        </div>
+      )}
+
+      {/* 权威出处简短说明 */}
+      <div className="flex items-center gap-2 px-1 text-xs text-muted">
+        <BookOpenCheck className="h-4 w-4 shrink-0 text-accent" />
+        <span>
+          数据参考：{MASTER_CATALOG_SOURCE}（勾选条目后可批量拉取到「我的饮食库」）
+        </span>
       </div>
 
       {filteredEntries.length === 0 ? (
-        <div className="rounded-3xl border border-dashed border-[#D8CEC0] bg-white/70 px-6 py-12 text-center">
-          <p className="text-sm font-medium text-[#2D2823]">
+        <div className="rounded-3xl border border-dashed border-line-strong bg-white/70 px-6 py-12 text-center">
+          <p className="text-sm font-medium text-ink">
             总库中未找到匹配「{search}」的食物
           </p>
           <button
@@ -338,7 +334,7 @@ export const MasterCatalogView: React.FC = () => {
               setEditingEntry(null);
               setFormOpen(true);
             }}
-            className="mt-3 inline-flex items-center gap-1 rounded-xl bg-[#5C7C5E] px-4 py-2 text-xs font-medium text-white hover:bg-[#4E6B50]"
+            className="mt-3 inline-flex items-center gap-1 rounded-xl bg-accent px-4 py-2 text-xs font-medium text-white hover:bg-accent-strong"
           >
             <Plus className="h-3.5 w-3.5" />
             直接新增到食物热量总库
@@ -347,27 +343,27 @@ export const MasterCatalogView: React.FC = () => {
       ) : (
         <>
           {/* 桌面端：热量表（含编辑与删除） */}
-          <div className="hidden overflow-hidden rounded-3xl border border-[#E8E0D5] bg-white shadow-2xs md:block">
+          <div className="hidden overflow-hidden rounded-3xl border border-line bg-white md:block">
             <table className="w-full border-collapse text-left text-sm">
               <thead>
-                <tr className="border-b border-[#E8E0D5] bg-[#F8F5F0] text-xs font-semibold text-[#7A7066]">
+                <tr className="border-b border-line bg-canvas text-xs font-semibold text-muted">
                   <th className="w-10 px-4 py-3 text-center">选</th>
                   <th className="px-3 py-3">食物名称 / 分类</th>
                   <th className="px-3 py-3">计量基准</th>
                   <th className="px-3 py-3 text-right">热量 (kcal)</th>
-                  <th className="px-3 py-3 text-right text-[#C98A3E]">
+                  <th className="px-3 py-3 text-right text-carbs">
                     碳水 (g)
                   </th>
-                  <th className="px-3 py-3 text-right text-[#B85D43]">
+                  <th className="px-3 py-3 text-right text-protein">
                     蛋白质 (g)
                   </th>
-                  <th className="px-3 py-3 text-right text-[#8C7A6B]">
+                  <th className="px-3 py-3 text-right text-fat">
                     脂肪 (g)
                   </th>
                   <th className="px-4 py-3 text-right">操作（拉取 / 改 / 删）</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E8E0D5]/70">
+              <tbody className="divide-y divide-line/70">
                 {filteredEntries.map((entry) => {
                   const alreadyInMine = existingNameSet.has(
                     entry.name.trim().toLowerCase()
@@ -378,7 +374,7 @@ export const MasterCatalogView: React.FC = () => {
                     <tr
                       key={entry.id}
                       className={`transition ${
-                        isChecked ? 'bg-[#F4F8F4]/70' : 'hover:bg-[#F8F5F0]/50'
+                        isChecked ? 'bg-accent-soft/70' : 'hover:bg-canvas/50'
                       }`}
                     >
                       <td className="px-4 py-3 text-center">
@@ -388,47 +384,47 @@ export const MasterCatalogView: React.FC = () => {
                           disabled={alreadyInMine}
                           checked={alreadyInMine || isChecked}
                           onChange={() => toggleCheck(entry.id)}
-                          className="h-4 w-4 rounded border-[#D5C9B8] accent-[#5C7C5E]"
+                          className="h-4 w-4 rounded border-line-strong accent-accent"
                         />
                       </td>
                       <td className="px-3 py-3">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-semibold text-[#2D2823]">
+                          <span className="font-semibold text-ink">
                             {entry.name}
                           </span>
                           <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${CAT_BADGE_STYLE[entry.category]}`}
+                            className={`rounded-full px-2 py-0.5 text-xs font-medium ${CAT_BADGE_STYLE[entry.category]}`}
                           >
                             {FOOD_CATEGORY_LABELS[entry.category]}
                           </span>
                         </div>
-                        <div className="mt-0.5 text-xs text-[#7A7066]">
+                        <div className="mt-0.5 text-xs text-muted">
                           {entry.brand}
                           {entry.note ? ` · ${entry.note}` : ''}
                         </div>
                       </td>
-                      <td className="px-3 py-3 text-xs text-[#7A7066]">
+                      <td className="px-3 py-3 text-xs text-muted">
                         {BASIS_LABELS[entry.basisType]}
                         {entry.basisType === 'per_serving' && entry.servingSizeG
                           ? ` (${entry.servingSizeG}g)`
                           : ''}
                       </td>
-                      <td className="px-3 py-3 text-right font-semibold text-[#2D2823]">
+                      <td className="px-3 py-3 text-right font-semibold text-ink">
                         {entry.caloriesKcal}
                       </td>
-                      <td className="px-3 py-3 text-right font-medium text-[#2D2823]">
+                      <td className="px-3 py-3 text-right font-medium text-ink">
                         {entry.carbsG}
                       </td>
-                      <td className="px-3 py-3 text-right font-medium text-[#2D2823]">
+                      <td className="px-3 py-3 text-right font-medium text-ink">
                         {entry.proteinG}
                       </td>
-                      <td className="px-3 py-3 text-right font-medium text-[#2D2823]">
+                      <td className="px-3 py-3 text-right font-medium text-ink">
                         {entry.fatG}
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-1.5">
                           {alreadyInMine ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-[#5C7C5E]/12 px-2.5 py-1 text-xs font-medium text-[#3F5D41]">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-accent/12 px-2.5 py-1 text-xs font-medium text-accent-strong">
                               <Check className="h-3.5 w-3.5" />
                               已在我的库
                             </span>
@@ -437,7 +433,7 @@ export const MasterCatalogView: React.FC = () => {
                               type="button"
                               disabled={pulling}
                               onClick={() => void handlePullBatch([entry])}
-                              className="inline-flex items-center gap-1 rounded-xl border border-[#5C7C5E]/40 bg-white px-2.5 py-1 text-xs font-medium text-[#5C7C5E] transition hover:bg-[#5C7C5E] hover:text-white disabled:opacity-50"
+                              className="inline-flex items-center gap-1 rounded-xl border border-accent/40 bg-white px-2.5 py-1 text-xs font-medium text-accent transition hover:bg-accent hover:text-white disabled:opacity-50"
                             >
                               <Download className="h-3 w-3" />
                               拉取
@@ -452,7 +448,7 @@ export const MasterCatalogView: React.FC = () => {
                             }}
                             aria-label={`编辑 ${entry.name}`}
                             title="修改总库条目"
-                            className="rounded-xl p-1.5 text-[#7A7066] hover:bg-[#F3EDE4] hover:text-[#2D2823]"
+                            className="rounded-xl p-1.5 text-muted hover:bg-sunken hover:text-ink"
                           >
                             <Edit3 className="h-4 w-4" />
                           </button>
@@ -461,7 +457,7 @@ export const MasterCatalogView: React.FC = () => {
                             onClick={() => void deleteMasterFood(entry.id)}
                             aria-label={`删除 ${entry.name}`}
                             title="从总库删除"
-                            className="rounded-xl p-1.5 text-[#7A7066] hover:bg-[#FDF2EE] hover:text-[#B85D43]"
+                            className="rounded-xl p-1.5 text-muted hover:bg-protein-soft hover:text-protein"
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
@@ -485,8 +481,8 @@ export const MasterCatalogView: React.FC = () => {
               return (
                 <div
                   key={entry.id}
-                  className={`rounded-3xl border bg-white p-4 shadow-2xs ${
-                    isChecked ? 'border-[#5C7C5E]' : 'border-[#E8E0D5]'
+                  className={`rounded-3xl border bg-white p-4 ${
+                    isChecked ? 'border-accent' : 'border-line'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -496,20 +492,20 @@ export const MasterCatalogView: React.FC = () => {
                         disabled={alreadyInMine}
                         checked={alreadyInMine || isChecked}
                         onChange={() => toggleCheck(entry.id)}
-                        className="mt-1 h-4 w-4 shrink-0 rounded border-[#D5C9B8] accent-[#5C7C5E]"
+                        className="mt-1 h-4 w-4 shrink-0 rounded border-line-strong accent-accent"
                       />
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="truncate text-sm font-semibold text-[#2D2823]">
+                          <span className="truncate text-sm font-semibold text-ink">
                             {entry.name}
                           </span>
                           <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${CAT_BADGE_STYLE[entry.category]}`}
+                            className={`rounded-full px-2 py-0.5 text-xs font-medium ${CAT_BADGE_STYLE[entry.category]}`}
                           >
                             {FOOD_CATEGORY_LABELS[entry.category]}
                           </span>
                         </div>
-                        <div className="mt-0.5 text-xs text-[#7A7066]">
+                        <div className="mt-0.5 text-xs text-muted">
                           {entry.brand}
                           {entry.note ? ` · ${entry.note}` : ''} ·{' '}
                           {BASIS_LABELS[entry.basisType]}
@@ -518,23 +514,23 @@ export const MasterCatalogView: React.FC = () => {
                     </label>
 
                     <div className="shrink-0 text-right">
-                      <div className="text-sm font-bold text-[#2D2823]">
+                      <div className="text-sm font-bold text-ink">
                         {entry.caloriesKcal}
                       </div>
-                      <div className="text-[10px] text-[#7A7066]">kcal</div>
+                      <div className="text-xs text-muted">kcal</div>
                     </div>
                   </div>
 
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#F8F5F0] px-3 py-2 text-xs">
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-canvas px-3 py-2 text-xs">
                     <span>
-                      碳 <strong className="text-[#C98A3E]">{entry.carbsG}g</strong>{' '}
-                      · 蛋 <strong className="text-[#B85D43]">{entry.proteinG}g</strong>{' '}
-                      · 脂 <strong className="text-[#8C7A6B]">{entry.fatG}g</strong>
+                      碳 <strong className="text-carbs">{entry.carbsG}g</strong>{' '}
+                      · 蛋 <strong className="text-protein">{entry.proteinG}g</strong>{' '}
+                      · 脂 <strong className="text-fat">{entry.fatG}g</strong>
                     </span>
 
                     <div className="flex items-center gap-1">
                       {alreadyInMine ? (
-                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#5C7C5E]/15 px-2.5 py-1 text-[11px] font-medium text-[#3F5D41]">
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent/15 px-2.5 py-1 text-xs font-medium text-accent-strong">
                           <Check className="h-3 w-3" />
                           已在库中
                         </span>
@@ -543,7 +539,7 @@ export const MasterCatalogView: React.FC = () => {
                           type="button"
                           disabled={pulling}
                           onClick={() => void handlePullBatch([entry])}
-                          className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#5C7C5E] px-2.5 py-1 text-[11px] font-medium text-white"
+                          className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-accent px-2.5 py-1 text-xs font-medium text-white"
                         >
                           <Download className="h-3 w-3" />
                           拉取
@@ -556,7 +552,7 @@ export const MasterCatalogView: React.FC = () => {
                           setFormOpen(true);
                         }}
                         aria-label={`编辑 ${entry.name}`}
-                        className="rounded-xl p-1.5 text-[#7A7066] hover:bg-white hover:text-[#2D2823]"
+                        className="rounded-xl p-1.5 text-muted hover:bg-white hover:text-ink"
                       >
                         <Edit3 className="h-3.5 w-3.5" />
                       </button>
@@ -564,7 +560,7 @@ export const MasterCatalogView: React.FC = () => {
                         type="button"
                         onClick={() => void deleteMasterFood(entry.id)}
                         aria-label={`删除 ${entry.name}`}
-                        className="rounded-xl p-1.5 text-[#7A7066] hover:bg-white hover:text-[#B85D43]"
+                        className="rounded-xl p-1.5 text-muted hover:bg-white hover:text-protein"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>

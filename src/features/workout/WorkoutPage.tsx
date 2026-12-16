@@ -581,76 +581,66 @@ export const WorkoutPage: React.FC = () => {
   }, [activeHrSamples]);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {/* 顶部标题与今日进度 */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[#2D2823]">
-            爬楼梯锻炼
-          </h1>
-          <p className="mt-1 text-xs text-[#7A7066]">
-            每日目标 {goalMinutes} 分钟 · 支持多次分段累计完成、结束提醒与 vivo WATCH GT 2 双向联动
+          <h1 className="page-title">爬楼梯锻炼</h1>
+          <p className="mt-1 text-xs text-muted">
+            每日目标 {goalMinutes} 分钟 · 支持分段累计、结束提醒与手表心率联动
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 self-start">
-          <div className="inline-flex items-center gap-1.5 rounded-2xl border border-[#E8E0D5] bg-white px-3.5 py-2 text-xs font-medium text-[#2D2823]">
-            <Flame className="h-4 w-4 text-[#C98A3E]" />
-            <span>连续达标 {streak} 天</span>
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 py-1.5 text-xs font-semibold text-ink">
+            <Flame className="h-4 w-4 text-carbs" />
+            <span className="num">连续达标 {streak} 天</span>
           </div>
           <div
-            className={`inline-flex items-center gap-1.5 rounded-2xl px-3.5 py-2 text-xs font-medium ${
+            className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold ${
               todayDone
-                ? 'bg-[#5C7C5E] text-white'
-                : 'border border-[#E8E0D5] bg-white text-[#2D2823]'
+                ? 'bg-accent text-white'
+                : 'border border-line bg-surface text-ink'
             }`}
           >
             <CheckCircle2 className="h-4 w-4" />
-            <span>
+            <span className="num">
               今日 {Math.floor(todayCompletedSeconds / 60)} / {goalMinutes} 分钟
             </span>
           </div>
         </div>
       </div>
 
-      {/* 主计时器大卡片 */}
-      <div className="rounded-3xl border border-[#E8E0D5] bg-white p-6 shadow-2xs sm:p-8">
+      {/* 主计时器大卡片（短屏优化：确保表盘 + 开始键 + 心率区间首屏露出） */}
+      <div className="card p-4 sm:p-7">
         <div className="mx-auto flex max-w-lg flex-col items-center">
           {/* 模式切换 */}
-          <div className="mb-6 inline-flex rounded-xl bg-[#F3EDE4] p-1">
+          <div className="segmented mb-4 sm:mb-6">
             <button
               type="button"
+              aria-pressed={timer.mode === 'countdown'}
               onClick={() => handleSwitchMode('countdown')}
-              className={`rounded-lg px-4 py-1.5 text-xs font-medium transition ${
-                timer.mode === 'countdown'
-                  ? 'bg-white text-[#2D2823] shadow-2xs'
-                  : 'text-[#7A7066]'
-              }`}
             >
               {goalMinutes} 分钟倒计时
             </button>
             <button
               type="button"
+              aria-pressed={timer.mode === 'stopwatch'}
               onClick={() => handleSwitchMode('stopwatch')}
-              className={`rounded-lg px-4 py-1.5 text-xs font-medium transition ${
-                timer.mode === 'stopwatch'
-                  ? 'bg-white text-[#2D2823] shadow-2xs'
-                  : 'text-[#7A7066]'
-              }`}
             >
               正计时累计
             </button>
           </div>
 
           {/* 暖色调圆形计时表盘 */}
-          <div className="relative flex h-60 w-60 items-center justify-center">
-            <svg width="240" height="240" className="-rotate-90">
+          <div className="relative flex h-48 w-48 items-center justify-center sm:h-56 sm:w-56">
+            <svg viewBox="0 0 240 240" className="h-full w-full -rotate-90">
               <circle
                 cx="120"
                 cy="120"
                 r={dialRadius}
                 fill="none"
-                stroke="#EFE8DD"
+                stroke="#EBE4D8"
                 strokeWidth="12"
               />
               <circle
@@ -658,7 +648,7 @@ export const WorkoutPage: React.FC = () => {
                 cy="120"
                 r={dialRadius}
                 fill="none"
-                stroke="#5C7C5E"
+                stroke="#345C40"
                 strokeWidth="12"
                 strokeLinecap="round"
                 strokeDasharray={dialCircumference}
@@ -668,15 +658,15 @@ export const WorkoutPage: React.FC = () => {
             </svg>
 
             <div className="absolute inset-0 flex flex-col items-center justify-center">
-              <span className="text-[11px] font-medium tracking-wider text-[#7A7066]">
+              <span className="text-xs font-medium text-muted">
                 {timer.mode === 'countdown'
                   ? `距离 ${goalMinutes} 分钟剩余`
                   : '本次已爬楼梯'}
               </span>
-              <span className="mt-1 font-mono text-5xl font-bold tracking-tight text-[#2D2823]">
+              <span className="num mt-1 font-mono text-4xl font-bold tracking-tight text-ink sm:text-5xl">
                 {displayClock}
               </span>
-              <span className="mt-2 rounded-full bg-[#F3EDE4] px-3 py-0.5 text-[11px] font-medium text-[#7A7066]">
+              <span className="num mt-1.5 rounded-full bg-sunken px-3 py-0.5 text-xs font-medium text-muted">
                 {timer.status === 'running'
                   ? `进行中 · 约 ${estimateStairCalories(profile.currentWeightKg, elapsedSeconds)} kcal`
                   : elapsedSeconds > 0
@@ -687,11 +677,11 @@ export const WorkoutPage: React.FC = () => {
           </div>
 
           {/* 控制按钮组 */}
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-3 sm:mt-6">
             <button
               type="button"
               onClick={handleToggleRun}
-              className="inline-flex min-w-36 items-center justify-center gap-2 rounded-2xl bg-[#5C7C5E] px-6 py-3.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#4E6B50]"
+              className="inline-flex min-w-36 items-center justify-center gap-2 rounded-2xl bg-accent px-6 py-3.5 text-sm font-semibold text-white transition hover:bg-accent-strong"
             >
               {timer.status === 'running' ? (
                 <>
@@ -711,7 +701,7 @@ export const WorkoutPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void handleSaveSession()}
-                  className="inline-flex items-center gap-1.5 rounded-2xl border border-[#5C7C5E] bg-[#5C7C5E]/10 px-5 py-3.5 text-sm font-semibold text-[#5C7C5E] transition hover:bg-[#5C7C5E]/20"
+                  className="inline-flex items-center gap-1.5 rounded-2xl border border-accent bg-accent/10 px-5 py-3.5 text-sm font-semibold text-accent transition hover:bg-accent/20"
                 >
                   <Save className="h-4 w-4" />
                   结束并打卡
@@ -720,7 +710,7 @@ export const WorkoutPage: React.FC = () => {
                   type="button"
                   onClick={handleReset}
                   aria-label="重置计时器"
-                  className="inline-flex items-center justify-center rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0] p-3.5 text-[#7A7066] transition hover:bg-[#F3EDE4] hover:text-[#2D2823]"
+                  className="inline-flex items-center justify-center rounded-2xl border border-line bg-canvas p-3.5 text-muted transition hover:bg-sunken hover:text-ink"
                 >
                   <RotateCcw className="h-4 w-4" />
                 </button>
@@ -729,37 +719,37 @@ export const WorkoutPage: React.FC = () => {
           </div>
 
           {/* 核心要求：计时器正下方提示心率保持在 110 ~ 150 之间 + 手表实时心率遥测 */}
-          <div className="mt-6 w-full rounded-2xl border border-[#C96852]/25 bg-[#FDF2EE] px-4 py-4">
+          <div className="mt-6 w-full rounded-2xl border border-heart/25 bg-protein-soft px-4 py-4">
             <div className="flex items-center justify-center gap-2.5 text-center">
               <span className="relative flex h-3 w-3 shrink-0 items-center justify-center">
-                <span className="animate-heart-pulse absolute inline-flex h-full w-full rounded-full bg-[#C96852] opacity-75" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-[#C96852]" />
+                <span className="animate-heart-pulse absolute inline-flex h-full w-full rounded-full bg-heart opacity-75" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-heart" />
               </span>
-              <HeartPulse className="h-4 w-4 shrink-0 text-[#C96852]" />
-              <span className="text-sm font-semibold text-[#9E4532]">
+              <HeartPulse className="h-4 w-4 shrink-0 text-heart" />
+              <span className="text-sm font-semibold text-protein-strong">
                 建议心率保持在 110 ~ 150 BPM 之间
               </span>
             </div>
 
             {hasFreshHr && activeHrStats.latestBpm != null && liveHrZone ? (
-              <div className="mt-3 rounded-2xl border border-[#E8E0D5] bg-white/95 p-3.5">
+              <div className="mt-3 rounded-2xl border border-line bg-white/95 p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-baseline gap-1.5">
-                    <span className="text-2xl font-bold text-[#C96852]">
+                    <span className="text-2xl font-bold text-heart">
                       {activeHrStats.latestBpm}
                     </span>
-                    <span className="text-xs font-medium text-[#7A7066]">
+                    <span className="text-xs font-medium text-muted">
                       BPM（手表实时）
                     </span>
                   </div>
 
                   <span
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                       liveHrZone.zone === 'optimal'
-                        ? 'bg-[#5C7C5E]/15 text-[#3F5D41]'
+                        ? 'bg-accent/15 text-accent-strong'
                         : liveHrZone.zone === 'high'
-                          ? 'bg-[#B85D43]/18 text-[#9E3520]'
-                          : 'bg-[#C98A3E]/15 text-[#9F6824]'
+                          ? 'bg-protein/18 text-protein-strong'
+                          : 'bg-carbs/15 text-carbs-strong'
                     }`}
                   >
                     {liveHrZone.label}
@@ -767,7 +757,7 @@ export const WorkoutPage: React.FC = () => {
                 </div>
 
                 {sparklinePath && (
-                  <div className="mt-2.5 overflow-hidden rounded-xl bg-[#F8F5F0] px-2 py-1.5">
+                  <div className="mt-2.5 overflow-hidden rounded-xl bg-canvas px-2 py-1.5">
                     <svg
                       viewBox="0 0 220 44"
                       className="h-11 w-full"
@@ -780,13 +770,13 @@ export const WorkoutPage: React.FC = () => {
                         y={(44 - ((TARGET_HR_MAX - 60) / 130) * 44).toFixed(1)}
                         width="220"
                         height={(((TARGET_HR_MAX - TARGET_HR_MIN) / 130) * 44).toFixed(1)}
-                        fill="#5C7C5E"
+                        fill="#345C40"
                         opacity="0.14"
                       />
                       <path
                         d={sparklinePath}
                         fill="none"
-                        stroke="#C96852"
+                        stroke="#CE4634"
                         strokeWidth="2.2"
                         strokeLinecap="round"
                         strokeLinejoin="round"
@@ -795,7 +785,7 @@ export const WorkoutPage: React.FC = () => {
                   </div>
                 )}
 
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#7A7066]">
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
                   <span>{liveHrZone.hint}</span>
                   <span>
                     平均 {activeHrStats.avgBpm ?? activeHrStats.latestBpm} · 最高{' '}
@@ -804,37 +794,37 @@ export const WorkoutPage: React.FC = () => {
                 </div>
               </div>
             ) : (
-              <p className="mt-1.5 text-center text-xs text-[#8D5B50]">
+              <p className="mt-1.5 text-center text-xs text-protein-strong">
                 保持微喘但仍能说出完整短句的匀速节奏，兼顾高效燃脂与心肺安全；上楼全脚掌踩实，下楼可乘电梯减轻膝盖压力。
               </p>
             )}
           </div>
 
           {/* 计时结束提醒控制栏（适配 Mac / Windows / 安卓 / 苹果 / 鸿蒙） */}
-          <div className="mt-4 w-full rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0]/85 p-3.5 sm:p-4">
+          <div className="mt-4 w-full rounded-2xl border border-line bg-canvas/85 p-3.5 sm:p-4">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   {alarmPrefs.enabled ? (
-                    <BellRing className="h-4 w-4 shrink-0 text-[#5C7C5E]" />
+                    <BellRing className="h-4 w-4 shrink-0 text-accent" />
                   ) : (
-                    <BellOff className="h-4 w-4 shrink-0 text-[#7A7066]" />
+                    <BellOff className="h-4 w-4 shrink-0 text-muted" />
                   )}
-                  <span className="text-sm font-semibold text-[#2D2823]">
+                  <span className="text-sm font-semibold text-ink">
                     计时结束提醒
                   </span>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-medium text-[#5C7C5E] ring-1 ring-[#E8E0D5]">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-xs font-medium text-accent ring-1 ring-line">
                     <Smartphone className="h-3 w-3" />
                     {platform.label}
                   </span>
                   {wakeLockActive && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[#C98A3E]/15 px-2 py-0.5 text-[10px] font-medium text-[#9F6824]">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-carbs/15 px-2 py-0.5 text-xs font-medium text-carbs-strong">
                       <Sun className="h-3 w-3" />
                       屏幕常亮中
                     </span>
                   )}
                 </div>
-                <p className="mt-1 text-xs text-[#7A7066]">
+                <p className="mt-1 text-xs text-muted">
                   {alarmPrefs.enabled
                     ? `到 ${goalMinutes} 分钟将触发：${channelChips.join(' · ') || '页内强弹窗'}`
                     : '已关闭结束提醒，仅静默计时'}
@@ -845,23 +835,23 @@ export const WorkoutPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleTestReminder}
-                  className="inline-flex items-center gap-1 rounded-xl border border-[#E8E0D5] bg-white px-3 py-1.5 text-xs font-medium text-[#2D2823] transition hover:border-[#5C7C5E] hover:text-[#5C7C5E]"
+                  className="inline-flex items-center gap-1 rounded-xl border border-line bg-white px-3 py-1.5 text-xs font-medium text-ink transition hover:border-accent hover:text-accent"
                 >
-                  <Volume2 className="h-3.5 w-3.5 text-[#5C7C5E]" />
+                  <Volume2 className="h-3.5 w-3.5 text-accent" />
                   试听提醒
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setShowReminderSettings((v) => !v)}
-                  className="inline-flex items-center gap-1 rounded-xl border border-[#E8E0D5] bg-white px-3 py-1.5 text-xs font-medium text-[#2D2823] transition hover:bg-[#F3EDE4]"
+                  className="inline-flex items-center gap-1 rounded-xl border border-line bg-white px-3 py-1.5 text-xs font-medium text-ink transition hover:bg-sunken"
                 >
-                  <SlidersHorizontal className="h-3.5 w-3.5 text-[#7A7066]" />
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-muted" />
                   提醒设置
                   {showReminderSettings ? (
-                    <ChevronUp className="h-3.5 w-3.5 text-[#7A7066]" />
+                    <ChevronUp className="h-3.5 w-3.5 text-muted" />
                   ) : (
-                    <ChevronDown className="h-3.5 w-3.5 text-[#7A7066]" />
+                    <ChevronDown className="h-3.5 w-3.5 text-muted" />
                   )}
                 </button>
 
@@ -872,8 +862,8 @@ export const WorkoutPage: React.FC = () => {
                   onClick={() => updatePref('enabled', !alarmPrefs.enabled)}
                   className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
                     alarmPrefs.enabled
-                      ? 'bg-[#5C7C5E] text-white'
-                      : 'border border-[#E8E0D5] bg-white text-[#7A7066]'
+                      ? 'bg-accent text-white'
+                      : 'border border-line bg-white text-muted'
                   }`}
                 >
                   {alarmPrefs.enabled ? '已开启' : '已关闭'}
@@ -882,17 +872,17 @@ export const WorkoutPage: React.FC = () => {
             </div>
 
             {showReminderSettings && (
-              <div className="mt-3.5 space-y-3 border-t border-[#E8E0D5] pt-3.5 text-xs">
+              <div className="mt-3.5 space-y-3 border-t border-line pt-3.5 text-xs">
                 {/* 铃声与音色选择 */}
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-[#2D2823]">
+                  <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-ink">
                     <input
                       type="checkbox"
                       checked={alarmPrefs.soundEnabled}
                       onChange={(e) =>
                         updatePref('soundEnabled', e.target.checked)
                       }
-                      className="h-4 w-4 rounded accent-[#5C7C5E]"
+                      className="h-4 w-4 rounded accent-accent"
                     />
                     提示铃声（循环响铃直到手动确认）
                   </label>
@@ -915,10 +905,10 @@ export const WorkoutPage: React.FC = () => {
                               soundType: sound,
                             });
                           }}
-                          className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
+                          className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
                             alarmPrefs.soundType === sound
-                              ? 'bg-[#5C7C5E] text-white'
-                              : 'border border-[#E8E0D5] bg-white text-[#7A7066] hover:text-[#2D2823]'
+                              ? 'bg-accent text-white'
+                              : 'border border-line bg-white text-muted hover:text-ink'
                           }`}
                         >
                           {ALARM_SOUND_LABELS[sound]}
@@ -930,11 +920,11 @@ export const WorkoutPage: React.FC = () => {
 
                 {/* 语音播报 & 震动 & 屏幕常亮 */}
                 <div className="grid gap-2.5 sm:grid-cols-2">
-                  <label className="flex cursor-pointer items-center justify-between rounded-xl bg-white px-3 py-2 ring-1 ring-[#E8E0D5]">
-                    <span className="font-medium text-[#2D2823]">
+                  <label className="flex cursor-pointer items-center justify-between rounded-xl bg-white px-3 py-2 ring-1 ring-line">
+                    <span className="font-medium text-ink">
                       中文语音播报
                       {!capabilities.supportsVoice && (
-                        <span className="ml-1 text-[10px] font-normal text-[#7A7066]">
+                        <span className="ml-1 text-xs font-normal text-muted">
                           (当前浏览器不支持)
                         </span>
                       )}
@@ -948,15 +938,15 @@ export const WorkoutPage: React.FC = () => {
                       onChange={(e) =>
                         updatePref('voiceEnabled', e.target.checked)
                       }
-                      className="h-4 w-4 rounded accent-[#5C7C5E]"
+                      className="h-4 w-4 rounded accent-accent"
                     />
                   </label>
 
-                  <label className="flex cursor-pointer items-center justify-between rounded-xl bg-white px-3 py-2 ring-1 ring-[#E8E0D5]">
-                    <span className="font-medium text-[#2D2823]">
+                  <label className="flex cursor-pointer items-center justify-between rounded-xl bg-white px-3 py-2 ring-1 ring-line">
+                    <span className="font-medium text-ink">
                       手机震动提醒
                       {!capabilities.supportsVibration && (
-                        <span className="ml-1 text-[10px] font-normal text-[#7A7066]">
+                        <span className="ml-1 text-xs font-normal text-muted">
                           (安卓/鸿蒙支持)
                         </span>
                       )}
@@ -971,16 +961,16 @@ export const WorkoutPage: React.FC = () => {
                       onChange={(e) =>
                         updatePref('vibrateEnabled', e.target.checked)
                       }
-                      className="h-4 w-4 rounded accent-[#5C7C5E]"
+                      className="h-4 w-4 rounded accent-accent"
                     />
                   </label>
 
-                  <label className="flex cursor-pointer items-center justify-between rounded-xl bg-white px-3 py-2 ring-1 ring-[#E8E0D5]">
-                    <span className="font-medium text-[#2D2823]">
+                  <label className="flex cursor-pointer items-center justify-between rounded-xl bg-white px-3 py-2 ring-1 ring-line">
+                    <span className="font-medium text-ink">
                       运动时保持屏幕常亮
                       {!capabilities.supportsWakeLock ||
                       !capabilities.isSecureContext ? (
-                        <span className="ml-1 text-[10px] font-normal text-[#7A7066]">
+                        <span className="ml-1 text-xs font-normal text-muted">
                           (需 HTTPS/本机)
                         </span>
                       ) : null}
@@ -991,31 +981,31 @@ export const WorkoutPage: React.FC = () => {
                       onChange={(e) =>
                         updatePref('keepAwakeEnabled', e.target.checked)
                       }
-                      className="h-4 w-4 rounded accent-[#5C7C5E]"
+                      className="h-4 w-4 rounded accent-accent"
                     />
                   </label>
 
-                  <div className="flex items-center justify-between rounded-xl bg-white px-3 py-2 ring-1 ring-[#E8E0D5]">
-                    <span className="font-medium text-[#2D2823]">
+                  <div className="flex items-center justify-between rounded-xl bg-white px-3 py-2 ring-1 ring-line">
+                    <span className="font-medium text-ink">
                       系统桌面/横幅通知
                     </span>
                     {!capabilities.isSecureContext ? (
-                      <span className="text-[10px] text-[#7A7066]">
+                      <span className="text-xs text-muted">
                         HTTP 降级为页内强提醒
                       </span>
                     ) : notifPermission === 'granted' ? (
-                      <span className="rounded-full bg-[#5C7C5E]/15 px-2 py-0.5 text-[10px] font-medium text-[#3F5D41]">
+                      <span className="rounded-full bg-accent/15 px-2 py-0.5 text-xs font-medium text-accent-strong">
                         已授权
                       </span>
                     ) : notifPermission === 'denied' ? (
-                      <span className="text-[10px] text-[#B85D43]">
+                      <span className="text-xs text-protein">
                         已在浏览器禁用
                       </span>
                     ) : (
                       <button
                         type="button"
                         onClick={() => void handleRequestNotifPermission()}
-                        className="rounded-lg bg-[#5C7C5E]/12 px-2.5 py-1 text-[11px] font-medium text-[#5C7C5E] hover:bg-[#5C7C5E]/20"
+                        className="rounded-lg bg-accent/12 px-2.5 py-1 text-xs font-medium text-accent hover:bg-accent/20"
                       >
                         点击授权
                       </button>
@@ -1024,7 +1014,7 @@ export const WorkoutPage: React.FC = () => {
                 </div>
 
                 {/* 当前设备专属适配说明 */}
-                <div className="rounded-xl border border-[#5C7C5E]/25 bg-[#F4F8F4] px-3 py-2.5 text-[11px] leading-relaxed text-[#3F5D41]">
+                <div className="rounded-xl border border-accent/25 bg-accent-soft px-3 py-2.5 text-xs leading-relaxed text-accent-strong">
                   <strong>{platform.label}适配说明：</strong>
                   {platform.tip}
                 </div>
@@ -1033,19 +1023,19 @@ export const WorkoutPage: React.FC = () => {
           </div>
 
           {/* vivo WATCH GT 2（BlueOS 3.0）手表双向联动卡片 */}
-          <div className="mt-3.5 w-full rounded-2xl border border-[#E8E0D5] bg-white p-3.5 sm:p-4">
+          <div className="mt-3.5 w-full rounded-2xl border border-line bg-white p-3.5 sm:p-4">
             <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Watch className="h-4 w-4 shrink-0 text-[#5C7C5E]" />
-                  <span className="text-sm font-semibold text-[#2D2823]">
+                  <Watch className="h-4 w-4 shrink-0 text-accent" />
+                  <span className="text-sm font-semibold text-ink">
                     vivo WATCH GT 2 双向联动
                   </span>
                   <span
-                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-medium ${
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ${
                       watchIsConnected
-                        ? 'bg-[#5C7C5E]/15 text-[#3F5D41]'
-                        : 'bg-[#F3EDE4] text-[#7A7066]'
+                        ? 'bg-accent/15 text-accent-strong'
+                        : 'bg-sunken text-muted'
                     }`}
                   >
                     <Activity className="h-3 w-3" />
@@ -1056,7 +1046,7 @@ export const WorkoutPage: React.FC = () => {
                         : '等待手表伴侣连接'}
                   </span>
                 </div>
-                <p className="mt-1 text-xs text-[#7A7066]">
+                <p className="mt-1 text-xs text-muted">
                   {watchSyncEnabled
                     ? '手机开始/暂停爬楼梯自动同步到 vivo 手表表盘，手表心率每秒回传手机'
                     : '已暂停向手表自动同步计时'}
@@ -1067,13 +1057,13 @@ export const WorkoutPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setWatchPanelOpen((v) => !v)}
-                  className="inline-flex items-center gap-1 rounded-xl border border-[#E8E0D5] bg-[#F8F5F0] px-3 py-1.5 text-xs font-medium text-[#2D2823] hover:bg-[#F3EDE4]"
+                  className="inline-flex items-center gap-1 rounded-xl border border-line bg-canvas px-3 py-1.5 text-xs font-medium text-ink hover:bg-sunken"
                 >
                   手表配对与安装
                   {watchPanelOpen ? (
-                    <ChevronUp className="h-3.5 w-3.5 text-[#7A7066]" />
+                    <ChevronUp className="h-3.5 w-3.5 text-muted" />
                   ) : (
-                    <ChevronDown className="h-3.5 w-3.5 text-[#7A7066]" />
+                    <ChevronDown className="h-3.5 w-3.5 text-muted" />
                   )}
                 </button>
 
@@ -1084,8 +1074,8 @@ export const WorkoutPage: React.FC = () => {
                   onClick={() => setWatchSyncEnabled((v) => !v)}
                   className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
                     watchSyncEnabled
-                      ? 'bg-[#5C7C5E] text-white'
-                      : 'border border-[#E8E0D5] bg-[#F8F5F0] text-[#7A7066]'
+                      ? 'bg-accent text-white'
+                      : 'border border-line bg-canvas text-muted'
                   }`}
                 >
                   {watchSyncEnabled ? '联动开启' : '已关闭'}
@@ -1094,15 +1084,15 @@ export const WorkoutPage: React.FC = () => {
             </div>
 
             {watchPanelOpen && (
-              <div className="mt-3.5 space-y-3 border-t border-[#E8E0D5] pt-3.5 text-xs">
+              <div className="mt-3.5 space-y-3 border-t border-line pt-3.5 text-xs">
                 {/* 6 位配对码区 */}
                 {isSelfHostedAuthed && watchLink ? (
-                  <div className="flex flex-col gap-3 rounded-2xl border border-[#5C7C5E]/25 bg-[#F4F8F4] p-3.5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex flex-col gap-3 rounded-2xl border border-accent/25 bg-accent-soft p-3.5 sm:flex-row sm:items-center sm:justify-between">
                     <div>
-                      <div className="text-[11px] font-medium text-[#516652]">
+                      <div className="text-xs font-medium text-accent-strong">
                         BlueOS 手表 6 位配对码（在 vivo WATCH GT 2「轻步健身」内输入）
                       </div>
-                      <div className="mt-1 font-mono text-2xl font-bold tracking-[0.22em] text-[#2D2823]">
+                      <div className="mt-1 font-mono text-2xl font-bold tracking-[0.22em] text-ink">
                         {watchLink.pairCode.slice(0, 3)} {watchLink.pairCode.slice(3)}
                       </div>
                     </div>
@@ -1111,12 +1101,12 @@ export const WorkoutPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => void handleCopyPairCode()}
-                        className="inline-flex items-center gap-1 rounded-xl border border-[#D4DFD4] bg-white px-3 py-1.5 text-xs font-medium text-[#2D2823] hover:border-[#5C7C5E]"
+                        className="inline-flex items-center gap-1 rounded-xl border border-accent-line bg-white px-3 py-1.5 text-xs font-medium text-ink hover:border-accent"
                       >
                         {copiedPairCode ? (
-                          <Check className="h-3.5 w-3.5 text-[#5C7C5E]" />
+                          <Check className="h-3.5 w-3.5 text-accent" />
                         ) : (
-                          <Copy className="h-3.5 w-3.5 text-[#5C7C5E]" />
+                          <Copy className="h-3.5 w-3.5 text-accent" />
                         )}
                         {copiedPairCode ? '已复制' : '复制配对码'}
                       </button>
@@ -1125,7 +1115,7 @@ export const WorkoutPage: React.FC = () => {
                         type="button"
                         disabled={regeneratingCode}
                         onClick={() => void handleRegeneratePairCode()}
-                        className="inline-flex items-center gap-1 rounded-xl border border-[#D4DFD4] bg-white px-3 py-1.5 text-xs font-medium text-[#7A7066] hover:text-[#2D2823] disabled:opacity-50"
+                        className="inline-flex items-center gap-1 rounded-xl border border-accent-line bg-white px-3 py-1.5 text-xs font-medium text-muted hover:text-ink disabled:opacity-50"
                       >
                         <RefreshCw
                           className={`h-3.5 w-3.5 ${regeneratingCode ? 'animate-spin' : ''}`}
@@ -1135,27 +1125,27 @@ export const WorkoutPage: React.FC = () => {
                     </div>
                   </div>
                 ) : (
-                  <div className="rounded-xl border border-[#C98A3E]/30 bg-[#FFFBF5] px-3 py-2.5 text-[11px] text-[#7D531E]">
+                  <div className="rounded-xl border border-carbs/30 bg-subtle px-3 py-2.5 text-xs text-carbs-strong">
                     提示：请用阿里云端账号登录即可生成专属 6 位手表配对码，手表与手机即可通过实时通道双向同步。
                   </div>
                 )}
 
                 {/* 双通道架构说明 */}
                 <div className="grid gap-2.5 sm:grid-cols-2">
-                  <div className="rounded-xl bg-[#F8F5F0] p-3">
-                    <div className="font-semibold text-[#2D2823]">
+                  <div className="rounded-xl bg-canvas p-3">
+                    <div className="font-semibold text-ink">
                       1. 手表端 · BlueOS 3.0 伴侣 (`watch-blueos/`)
                     </div>
-                    <p className="mt-1 text-[11px] leading-relaxed text-[#7A7066]">
+                    <p className="mt-1 text-xs leading-relaxed text-muted">
                       已适配 vivo WATCH GT 2（432×514）。用「蓝河 Studio」导入项目并安装到手表的手表，输入上方 6 位配对码后即可实时接收手机倒计时并通过光学传感器回传心率。
                     </p>
                   </div>
 
-                  <div className="rounded-xl bg-[#F8F5F0] p-3">
-                    <div className="font-semibold text-[#2D2823]">
+                  <div className="rounded-xl bg-canvas p-3">
+                    <div className="font-semibold text-ink">
                       2. 手机端 · vivo 原生 APK (`android/`)
                     </div>
-                    <p className="mt-1 text-[11px] leading-relaxed text-[#7A7066]">
+                    <p className="mt-1 text-xs leading-relaxed text-muted">
                       已内置 `VivoWatchPlugin` 原生插件（状态：
                       {nativeWatchStatus?.available
                         ? nativeWatchStatus.sdkLinked
@@ -1173,13 +1163,13 @@ export const WorkoutPage: React.FC = () => {
       </div>
 
       {/* 今日及近期打卡流水 */}
-      <div className="rounded-3xl border border-[#E8E0D5] bg-white p-5 shadow-2xs">
+      <div className="rounded-3xl border border-line bg-white p-5">
         <div className="mb-4 flex items-center justify-between">
           <div>
-            <h2 className="text-base font-semibold text-[#2D2823]">
+            <h2 className="text-base font-semibold text-ink">
               爬楼梯打卡记录
             </h2>
-            <p className="text-xs text-[#7A7066]">
+            <p className="text-xs text-muted">
               今日已累计 {Math.round((todayCompletedSeconds / 60) * 10) / 10} 分钟（共{' '}
               {todayLogs.length} 次）
             </p>
@@ -1187,9 +1177,9 @@ export const WorkoutPage: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowManual((s) => !s)}
-            className="inline-flex items-center gap-1 rounded-xl border border-[#E8E0D5] bg-[#F8F5F0] px-3 py-1.5 text-xs font-medium text-[#2D2823] hover:bg-[#F3EDE4]"
+            className="inline-flex items-center gap-1 rounded-xl border border-line bg-canvas px-3 py-1.5 text-xs font-medium text-ink hover:bg-sunken"
           >
-            <Plus className="h-3.5 w-3.5 text-[#5C7C5E]" />
+            <Plus className="h-3.5 w-3.5 text-accent" />
             手动补录分钟
           </button>
         </div>
@@ -1197,21 +1187,21 @@ export const WorkoutPage: React.FC = () => {
         {showManual && (
           <form
             onSubmit={handleManualSubmit}
-            className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0] p-3"
+            className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-canvas p-3"
           >
-            <span className="text-xs text-[#7A7066]">补录今日爬楼梯时长：</span>
+            <span className="text-xs text-muted">补录今日爬楼梯时长：</span>
             <input
               type="number"
               min="1"
               max="300"
               value={manualMinutes}
               onChange={(e) => setManualMinutes(e.target.value)}
-              className="w-20 rounded-xl border border-[#E8E0D5] bg-white px-2.5 py-1.5 text-sm font-semibold outline-none focus:border-[#5C7C5E]"
+              className="w-20 rounded-xl border border-line bg-white px-2.5 py-1.5 text-sm font-semibold outline-none focus:border-accent"
             />
-            <span className="text-xs text-[#7A7066]">分钟</span>
+            <span className="text-xs text-muted">分钟</span>
             <button
               type="submit"
-              className="ml-auto rounded-xl bg-[#5C7C5E] px-4 py-1.5 text-xs font-medium text-white hover:bg-[#4E6B50]"
+              className="ml-auto rounded-xl bg-accent px-4 py-1.5 text-xs font-medium text-white hover:bg-accent-strong"
             >
               确认补录
             </button>
@@ -1219,7 +1209,7 @@ export const WorkoutPage: React.FC = () => {
         )}
 
         {workoutLogs.length === 0 ? (
-          <div className="rounded-2xl bg-[#F8F5F0] py-8 text-center text-xs text-[#7A7066]">
+          <div className="rounded-2xl bg-canvas py-8 text-center text-xs text-muted">
             还没有爬楼梯打卡记录，点击上方「开始爬楼梯」完成今天的第一组吧！
           </div>
         ) : (
@@ -1227,19 +1217,19 @@ export const WorkoutPage: React.FC = () => {
             {workoutLogs.slice(0, 12).map((log) => (
               <div
                 key={log.id}
-                className="flex items-center justify-between rounded-2xl bg-[#F8F5F0] px-4 py-3"
+                className="flex items-center justify-between rounded-2xl bg-canvas px-4 py-3"
               >
                 <div className="flex items-center gap-3">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#5C7C5E]/15 text-[#5C7C5E]">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent/15 text-accent">
                     <Footprints className="h-4 w-4" />
                   </div>
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-medium text-[#2D2823]">
+                      <span className="text-sm font-medium text-ink">
                         爬楼梯 {Math.round((log.durationSeconds / 60) * 10) / 10} 分钟
                       </span>
                       {log.avgHeartRate != null && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[#FDF2EE] px-2 py-0.5 text-[10px] font-semibold text-[#C96852]">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-protein-soft px-2 py-0.5 text-xs font-semibold text-heart">
                           <HeartPulse className="h-3 w-3" />
                           均 {log.avgHeartRate}
                           {log.maxHeartRate != null ? ` / 最高 ${log.maxHeartRate}` : ''}{' '}
@@ -1247,7 +1237,7 @@ export const WorkoutPage: React.FC = () => {
                         </span>
                       )}
                     </div>
-                    <div className="text-[11px] text-[#7A7066]">
+                    <div className="text-xs text-muted">
                       {formatDisplayDate(log.logDate)} · 估算消耗{' '}
                       {Math.round(log.estimatedKcal)} kcal
                     </div>
@@ -1257,7 +1247,7 @@ export const WorkoutPage: React.FC = () => {
                   type="button"
                   onClick={() => void deleteWorkoutLog(log.id)}
                   aria-label="删除锻炼记录"
-                  className="rounded-xl p-1.5 text-[#7A7066] hover:bg-white hover:text-[#B85D43]"
+                  className="rounded-xl p-1.5 text-muted hover:bg-white hover:text-protein"
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
@@ -1275,32 +1265,32 @@ export const WorkoutPage: React.FC = () => {
             role="dialog"
             aria-modal="true"
             aria-label="爬楼梯计时结束提醒"
-            className="fixed inset-0 z-50 flex items-center justify-center bg-[#2D2823]/55 p-4 backdrop-blur-xs"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-ink/55 p-4 backdrop-blur-xs"
           >
-            <div className="w-full max-w-md rounded-3xl border border-[#E8E0D5] bg-white p-6 text-center shadow-2xl">
-              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#5C7C5E]/15 text-[#5C7C5E]">
+            <div className="w-full max-w-md rounded-3xl border border-line bg-white p-6 text-center shadow-2xl">
+              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-accent/15 text-accent">
                 <BellRing
-                  className={`h-8 w-8 ${alarmRinging ? 'animate-bounce' : ''}`}
+                  className={`h-8 w-8 ${alarmRinging ? 'motion-safe:animate-bounce' : ''}`}
                 />
               </div>
 
-              <h2 className="mt-4 text-xl font-bold text-[#2D2823]">
+              <h2 className="mt-4 text-xl font-bold text-ink">
                 🎉 爬楼梯 {goalMinutes} 分钟计时结束！
               </h2>
-              <p className="mt-1.5 text-sm text-[#7A7066]">
+              <p className="mt-1.5 text-sm text-muted">
                 本次已计{' '}
-                <span className="font-semibold text-[#2D2823]">
+                <span className="font-semibold text-ink">
                   {formatClock(elapsedSeconds)}
                 </span>
                 ，估算消耗{' '}
-                <span className="font-semibold text-[#C98A3E]">
+                <span className="font-semibold text-carbs">
                   {estimateStairCalories(profile.currentWeightKg, elapsedSeconds)} kcal
                 </span>
                 {activeHrStats.avgBpm != null && (
                   <>
                     {' '}
                     · 手表均心率{' '}
-                    <span className="font-semibold text-[#C96852]">
+                    <span className="font-semibold text-heart">
                       {activeHrStats.avgBpm} BPM
                     </span>
                   </>
@@ -1308,7 +1298,7 @@ export const WorkoutPage: React.FC = () => {
               </p>
 
               {alarmRinging && (
-                <div className="mt-4 flex items-center justify-center gap-2 rounded-2xl border border-[#C98A3E]/30 bg-[#FFFBF5] px-3 py-2 text-xs font-medium text-[#9F6824]">
+                <div className="mt-4 flex items-center justify-center gap-2 rounded-2xl border border-carbs/30 bg-subtle px-3 py-2 text-xs font-medium text-carbs-strong">
                   <span>正在响铃/震动提醒中…</span>
                   <button
                     type="button"
@@ -1316,7 +1306,7 @@ export const WorkoutPage: React.FC = () => {
                       workoutAlarm.stopAlarm();
                       setAlarmRinging(false);
                     }}
-                    className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-0.5 text-[11px] font-semibold text-[#2D2823] ring-1 ring-[#E8E0D5] hover:bg-[#F3EDE4]"
+                    className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-0.5 text-xs font-semibold text-ink ring-1 ring-line hover:bg-sunken"
                   >
                     <VolumeX className="h-3 w-3" />
                     先静音
@@ -1328,7 +1318,7 @@ export const WorkoutPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void handleSaveSession()}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#5C7C5E] px-5 py-3.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#4E6B50]"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-accent px-5 py-3.5 text-sm font-semibold text-white transition hover:bg-accent-strong"
                 >
                   <CheckCircle2 className="h-4 w-4" />
                   停止提醒并立即打卡
@@ -1336,7 +1326,7 @@ export const WorkoutPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={stopAllReminderAlerts}
-                  className="inline-flex w-full items-center justify-center rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0] px-5 py-3 text-xs font-medium text-[#7A7066] transition hover:bg-[#F3EDE4] hover:text-[#2D2823]"
+                  className="inline-flex w-full items-center justify-center rounded-2xl border border-line bg-canvas px-5 py-3 text-xs font-medium text-muted transition hover:bg-sunken hover:text-ink"
                 >
                   关闭提醒（暂不打卡）
                 </button>

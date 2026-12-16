@@ -31,11 +31,14 @@ import {
   FOOD_CATEGORY_LABELS,
   type FoodBasisType,
   type FoodCategory,
+  type FoodItem,
 } from '../../types/domain';
 
 interface OcrScannerModalProps {
   open: boolean;
   onClose: () => void;
+  initialName?: string;
+  onSaved?: (food: FoodItem) => void;
 }
 
 const PROVIDER_PRESETS: Record<
@@ -65,6 +68,8 @@ const PROVIDER_PRESETS: Record<
 export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
   open,
   onClose,
+  initialName = '',
+  onSaved,
 }) => {
   const { backendProvider, saveFood, showToast } = useApp();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -107,6 +112,9 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    if (open && initialName) {
+      setName(initialName);
+    }
     if (open && supportsVision) {
       setEngineMode('ai');
       void getVisionConfig()
@@ -142,7 +150,7 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
       setEnergyKjHint(null);
       setCfgApiKey('');
     }
-  }, [open, supportsVision]);
+  }, [initialName, open, supportsVision]);
 
   // 预处理预览同步刷新：AI 模式保持原彩清晰图，离线模式允许高对比二值化
   useEffect(() => {
@@ -354,7 +362,7 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
           ? Math.max(0, Number(caloriesKcal) || 0)
           : Math.round(c * 4 + p * 4 + f * 9);
 
-      await saveFood({
+      const created = await saveFood({
         name: name.trim(),
         brand: brand.trim(),
         category,
@@ -370,6 +378,7 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
         source: 'ocr',
         rawOcrText,
       });
+      onSaved?.(created);
       onClose();
     } finally {
       setSaving(false);
@@ -388,14 +397,14 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
         {/* 识别引擎切换栏（仅在阿里云自建后端可用时显示 AI 视觉模式） */}
         {supportsVision && (
           <div className="space-y-2.5">
-            <div className="flex gap-1.5 rounded-2xl bg-[#F3EDE4] p-1">
+            <div className="flex gap-1.5 rounded-2xl bg-sunken p-1">
               <button
                 type="button"
                 onClick={() => setEngineMode('ai')}
                 className={`flex-1 rounded-xl py-2 text-xs font-medium transition ${
                   engineMode === 'ai'
-                    ? 'bg-white text-[#2D2823] shadow-2xs'
-                    : 'text-[#7A7066]'
+                    ? 'bg-white text-ink'
+                    : 'text-muted'
                 }`}
               >
                 AI 视觉识图（推荐 · 精准）
@@ -405,8 +414,8 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
                 onClick={() => setEngineMode('offline')}
                 className={`flex-1 rounded-xl py-2 text-xs font-medium transition ${
                   engineMode === 'offline'
-                    ? 'bg-white text-[#2D2823] shadow-2xs'
-                    : 'text-[#7A7066]'
+                    ? 'bg-white text-ink'
+                    : 'text-muted'
                 }`}
               >
                 本地离线 OCR（免费兜底）
@@ -414,20 +423,20 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
             </div>
 
             {engineMode === 'ai' && (
-              <div className="rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0] p-3">
+              <div className="rounded-2xl border border-line bg-canvas p-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2 text-xs">
                     {visionCfg?.configured ? (
                       <>
-                        <CheckCircle2 className="h-4 w-4 shrink-0 text-[#5C7C5E]" />
-                        <span className="truncate font-medium text-[#2D2823]">
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-accent" />
+                        <span className="truncate font-medium text-ink">
                           已启用 {visionCfg.model}（{visionCfg.keyMask}）
                         </span>
                       </>
                     ) : (
                       <>
-                        <KeyRound className="h-4 w-4 shrink-0 text-[#C98A3E]" />
-                        <span className="font-medium text-[#7D531E]">
+                        <KeyRound className="h-4 w-4 shrink-0 text-carbs" />
+                        <span className="font-medium text-carbs-strong">
                           请先填入阿里云百炼或智谱免费 API Key，即可精准识图
                         </span>
                       </>
@@ -436,7 +445,7 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowCfgPanel((s) => !s)}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#E8E0D5] bg-white px-2.5 py-1 text-[11px] font-medium text-[#2D2823] hover:bg-[#F3EDE4]"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-line bg-white px-2.5 py-1 text-xs font-medium text-ink hover:bg-sunken"
                   >
                     <Settings2 className="h-3 w-3" />
                     {showCfgPanel ? '收起设置' : visionCfg?.configured ? '修改 Key' : '去配置'}
@@ -446,7 +455,7 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
                 {showCfgPanel && (
                   <form
                     onSubmit={handleSaveVisionConfig}
-                    className="mt-3 space-y-2.5 border-t border-[#E8E0D5] pt-3"
+                    className="mt-3 space-y-2.5 border-t border-line pt-3"
                   >
                     <div className="flex flex-wrap gap-1.5">
                       {(Object.keys(PROVIDER_PRESETS) as VisionProviderId[]).map(
@@ -455,10 +464,10 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
                             key={pid}
                             type="button"
                             onClick={() => handleSelectPreset(pid)}
-                            className={`rounded-xl px-2.5 py-1 text-[11px] font-medium transition ${
+                            className={`rounded-xl px-2.5 py-1 text-xs font-medium transition ${
                               cfgProvider === pid
-                                ? 'bg-[#5C7C5E] text-white'
-                                : 'border border-[#E8E0D5] bg-white text-[#7A7066]'
+                                ? 'bg-accent text-white'
+                                : 'border border-line bg-white text-muted'
                             }`}
                           >
                             {PROVIDER_PRESETS[pid].label}
@@ -467,13 +476,13 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
                       )}
                     </div>
 
-                    <p className="text-[11px] leading-relaxed text-[#7A7066]">
+                    <p className="text-xs leading-relaxed text-muted">
                       {PROVIDER_PRESETS[cfgProvider].hint}
                     </p>
 
                     <div className="grid gap-2 sm:grid-cols-2">
                       <div>
-                        <label className="mb-1 block text-[11px] text-[#7A7066]">
+                        <label className="mb-1 block text-xs text-muted">
                           接口地址 (Base URL)
                         </label>
                         <input
@@ -482,11 +491,11 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
                           value={cfgBaseUrl}
                           onChange={(e) => setCfgBaseUrl(e.target.value)}
                           placeholder="https://dashscope.aliyuncs.com/compatible-mode/v1"
-                          className="w-full rounded-xl border border-[#E8E0D5] bg-white px-2.5 py-1.5 text-xs outline-none focus:border-[#5C7C5E]"
+                          className="w-full rounded-xl border border-line bg-white px-2.5 py-1.5 text-xs outline-none focus:border-accent"
                         />
                       </div>
                       <div>
-                        <label className="mb-1 block text-[11px] text-[#7A7066]">
+                        <label className="mb-1 block text-xs text-muted">
                           视觉模型名称
                         </label>
                         <input
@@ -495,7 +504,7 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
                           value={cfgModel}
                           onChange={(e) => setCfgModel(e.target.value)}
                           placeholder="qwen-vl-plus"
-                          className="w-full rounded-xl border border-[#E8E0D5] bg-white px-2.5 py-1.5 text-xs outline-none focus:border-[#5C7C5E]"
+                          className="w-full rounded-xl border border-line bg-white px-2.5 py-1.5 text-xs outline-none focus:border-accent"
                         />
                       </div>
                     </div>
@@ -511,12 +520,12 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
                             ? `留空沿用当前 Key (${visionCfg.keyMask})`
                             : '粘贴 sk- 开头的 API Key'
                         }
-                        className="flex-1 rounded-xl border border-[#E8E0D5] bg-white px-3 py-1.5 text-xs outline-none focus:border-[#5C7C5E]"
+                        className="flex-1 rounded-xl border border-line bg-white px-3 py-1.5 text-xs outline-none focus:border-accent"
                       />
                       <button
                         type="submit"
                         disabled={savingCfg}
-                        className="shrink-0 rounded-xl bg-[#5C7C5E] px-4 py-1.5 text-xs font-medium text-white hover:bg-[#4E6B50] disabled:opacity-60"
+                        className="shrink-0 rounded-xl bg-accent px-4 py-1.5 text-xs font-medium text-white hover:bg-accent-strong disabled:opacity-60"
                       >
                         {savingCfg ? '保存中...' : '保存配置'}
                       </button>
@@ -532,24 +541,24 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
         {!rawImageUrl ? (
           <div
             onClick={() => fileInputRef.current?.click()}
-            className="flex cursor-pointer flex-col items-center justify-center rounded-3xl border-2 border-dashed border-[#D8CEC0] bg-[#F8F5F0] px-6 py-10 text-center transition hover:border-[#5C7C5E] hover:bg-[#F3EDE4]/70"
+            className="flex cursor-pointer flex-col items-center justify-center rounded-3xl border-2 border-dashed border-line-strong bg-canvas px-6 py-10 text-center transition hover:border-accent hover:bg-sunken/70"
           >
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#5C7C5E]/12 text-[#5C7C5E]">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-accent/12 text-accent">
               <Camera className="h-6 w-6" />
             </div>
-            <p className="mt-3 text-sm font-semibold text-[#2D2823]">
+            <p className="mt-3 text-sm font-semibold text-ink">
               点击拍照或上传包装袋「营养成分表」照片
             </p>
-            <p className="mt-1 text-xs text-[#7A7066]">
+            <p className="mt-1 text-xs text-muted">
               支持整张包装贴纸或营养表特写；Mac 端也可直接 Cmd+V 粘贴截图
             </p>
-            <span className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#5C7C5E] px-4 py-2 text-xs font-medium text-white">
+            <span className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-medium text-white">
               <Upload className="h-3.5 w-3.5" />
               选择图片 / 调用相机
             </span>
           </div>
         ) : (
-          <div className="space-y-3 rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0] p-3.5">
+          <div className="space-y-3 rounded-2xl border border-line bg-canvas p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <button
@@ -557,18 +566,18 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
                   onClick={() =>
                     setRotateDeg((d) => (((d + 90) % 360) as 0 | 90 | 180 | 270))
                   }
-                  className="inline-flex items-center gap-1 rounded-xl border border-[#E8E0D5] bg-white px-2.5 py-1.5 text-xs font-medium text-[#2D2823] hover:bg-[#F3EDE4]"
+                  className="inline-flex items-center gap-1 rounded-xl border border-line bg-white px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-sunken"
                 >
                   <RotateCw className="h-3.5 w-3.5" />
                   旋转 90°
                 </button>
                 {engineMode === 'offline' && (
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#E8E0D5] bg-white px-2.5 py-1.5 text-xs text-[#2D2823]">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-line bg-white px-2.5 py-1.5 text-xs text-ink">
                     <input
                       type="checkbox"
                       checked={highContrast}
                       onChange={(e) => setHighContrast(e.target.checked)}
-                      className="accent-[#5C7C5E]"
+                      className="accent-accent"
                     />
                     增强对比度（抗反光）
                   </label>
@@ -578,7 +587,7 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="text-xs font-medium text-[#7A7066] hover:text-[#2D2823]"
+                className="text-xs font-medium text-muted hover:text-ink"
               >
                 重选照片
               </button>
@@ -596,13 +605,13 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
 
             {recognizing ? (
               <div className="space-y-1.5 rounded-xl bg-white p-3">
-                <div className="flex justify-between text-xs font-medium text-[#2D2823]">
+                <div className="flex justify-between text-xs font-medium text-ink">
                   <span>{progressStatus}</span>
                   <span>{progressPct}%</span>
                 </div>
-                <div className="h-2 overflow-hidden rounded-full bg-[#EFE8DD]">
+                <div className="h-2 overflow-hidden rounded-full bg-sunken">
                   <div
-                    className="h-full rounded-full bg-[#5C7C5E] transition-all"
+                    className="h-full rounded-full bg-accent transition-all"
                     style={{ width: `${Math.max(8, progressPct)}%` }}
                   />
                 </div>
@@ -611,7 +620,7 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
               <button
                 type="button"
                 onClick={() => void handleRunOcr()}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#5C7C5E] py-2.5 text-sm font-medium text-white transition hover:bg-[#4E6B50]"
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-accent py-2.5 text-sm font-medium text-white transition hover:bg-accent-strong"
               >
                 <Sparkles className="h-4 w-4" />
                 {engineMode === 'ai' && supportsVision
@@ -637,7 +646,7 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
 
         {/* 识别警告提醒 */}
         {warnings.length > 0 && (
-          <div className="rounded-2xl border border-[#C98A3E]/30 bg-[#C98A3E]/10 p-3 text-xs text-[#7D531E]">
+          <div className="rounded-2xl border border-carbs/30 bg-carbs/10 p-3 text-xs text-carbs-strong">
             <div className="flex items-center gap-1.5 font-semibold">
               <AlertTriangle className="h-4 w-4 shrink-0" />
               请核对以下识别项：
@@ -651,10 +660,10 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
         )}
 
         {/* 识别结果微调入库表单 */}
-        <form onSubmit={handleSave} className="space-y-3.5 border-t border-[#E8E0D5] pt-4">
+        <form onSubmit={handleSave} className="space-y-3.5 border-t border-line pt-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#7A7066]">
+              <label className="mb-1 block text-xs font-medium text-muted">
                 食品名称 *
               </label>
               <input
@@ -663,11 +672,11 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="例如：榴莲千层 / 高蛋白燕麦脆"
-                className="w-full rounded-xl border border-[#E8E0D5] bg-[#F8F5F0] px-3 py-2 text-sm outline-none focus:border-[#5C7C5E]"
+                className="w-full rounded-xl border border-line bg-canvas px-3 py-2 text-sm outline-none focus:border-accent"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#7A7066]">
+              <label className="mb-1 block text-xs font-medium text-muted">
                 品牌（可选）
               </label>
               <input
@@ -675,17 +684,17 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
                 value={brand}
                 onChange={(e) => setBrand(e.target.value)}
                 placeholder="例如：Angelia 安旗"
-                className="w-full rounded-xl border border-[#E8E0D5] bg-[#F8F5F0] px-3 py-2 text-sm outline-none focus:border-[#5C7C5E]"
+                className="w-full rounded-xl border border-line bg-canvas px-3 py-2 text-sm outline-none focus:border-accent"
               />
             </div>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#7A7066]">
+              <label className="mb-1 block text-xs font-medium text-muted">
                 食物分类
               </label>
-              <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[#F3EDE4] p-1">
+              <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-sunken p-1">
                 {(['staple', 'meat_egg', 'vegetable'] as FoodCategory[]).map(
                   (cat) => (
                     <button
@@ -694,8 +703,8 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
                       onClick={() => setCategory(cat)}
                       className={`rounded-lg py-1.5 text-xs font-medium transition ${
                         category === cat
-                          ? 'bg-white text-[#2D2823] shadow-2xs'
-                          : 'text-[#7A7066]'
+                          ? 'bg-white text-ink'
+                          : 'text-muted'
                       }`}
                     >
                       {FOOD_CATEGORY_LABELS[cat]}
@@ -705,13 +714,13 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
               </div>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#7A7066]">
+              <label className="mb-1 block text-xs font-medium text-muted">
                 识别基准
               </label>
               <select
                 value={basisType}
                 onChange={(e) => setBasisType(e.target.value as FoodBasisType)}
-                className="w-full rounded-xl border border-[#E8E0D5] bg-[#F8F5F0] px-3 py-2 text-sm outline-none focus:border-[#5C7C5E]"
+                className="w-full rounded-xl border border-line bg-canvas px-3 py-2 text-sm outline-none focus:border-accent"
               >
                 <option value="per_100g">每 100 克 (g)</option>
                 <option value="per_100ml">每 100 毫升 (mL)</option>
@@ -720,7 +729,7 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
             </div>
             {basisType === 'per_serving' && (
               <div>
-                <label className="mb-1 block text-xs font-medium text-[#7A7066]">
+                <label className="mb-1 block text-xs font-medium text-muted">
                   每份重量 (g)
                 </label>
                 <input
@@ -729,15 +738,15 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
                   min="1"
                   value={servingSizeG}
                   onChange={(e) => setServingSizeG(e.target.value)}
-                  className="w-full rounded-xl border border-[#E8E0D5] bg-[#F8F5F0] px-3 py-2 text-sm outline-none focus:border-[#5C7C5E]"
+                  className="w-full rounded-xl border border-line bg-canvas px-3 py-2 text-sm outline-none focus:border-accent"
                 />
               </div>
             )}
           </div>
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0] p-2.5">
-              <label className="block text-[11px] font-medium text-[#C98A3E]">
+            <div className="rounded-2xl border border-line bg-canvas p-2.5">
+              <label className="block text-xs font-medium text-carbs">
                 碳水 (g)
               </label>
               <input
@@ -747,11 +756,11 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
                 required
                 value={carbsG}
                 onChange={(e) => setCarbsG(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#E8E0D5] bg-white px-2 py-1.5 text-sm font-semibold outline-none"
+                className="mt-1 w-full rounded-lg border border-line bg-white px-2 py-1.5 text-sm font-semibold outline-none"
               />
             </div>
-            <div className="rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0] p-2.5">
-              <label className="block text-[11px] font-medium text-[#B85D43]">
+            <div className="rounded-2xl border border-line bg-canvas p-2.5">
+              <label className="block text-xs font-medium text-protein">
                 蛋白质 (g)
               </label>
               <input
@@ -761,11 +770,11 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
                 required
                 value={proteinG}
                 onChange={(e) => setProteinG(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#E8E0D5] bg-white px-2 py-1.5 text-sm font-semibold outline-none"
+                className="mt-1 w-full rounded-lg border border-line bg-white px-2 py-1.5 text-sm font-semibold outline-none"
               />
             </div>
-            <div className="rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0] p-2.5">
-              <label className="block text-[11px] font-medium text-[#8C7A6B]">
+            <div className="rounded-2xl border border-line bg-canvas p-2.5">
+              <label className="block text-xs font-medium text-fat">
                 脂肪 (g)
               </label>
               <input
@@ -775,11 +784,11 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
                 required
                 value={fatG}
                 onChange={(e) => setFatG(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#E8E0D5] bg-white px-2 py-1.5 text-sm font-semibold outline-none"
+                className="mt-1 w-full rounded-lg border border-line bg-white px-2 py-1.5 text-sm font-semibold outline-none"
               />
             </div>
-            <div className="rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0] p-2.5">
-              <label className="block text-[11px] font-medium text-[#5C7C5E]">
+            <div className="rounded-2xl border border-line bg-canvas p-2.5">
+              <label className="block text-xs font-medium text-accent">
                 热量 (kcal)
               </label>
               <input
@@ -788,10 +797,10 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
                 min="0"
                 value={caloriesKcal}
                 onChange={(e) => setCaloriesKcal(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#E8E0D5] bg-white px-2 py-1.5 text-sm font-semibold outline-none"
+                className="mt-1 w-full rounded-lg border border-line bg-white px-2 py-1.5 text-sm font-semibold outline-none"
               />
               {energyKjHint !== null && (
-                <div className="mt-0.5 text-[10px] text-[#7A7066]">
+                <div className="mt-0.5 text-xs text-muted">
                   原表 {energyKjHint} kJ
                 </div>
               )}
@@ -799,11 +808,11 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
           </div>
 
           {rawOcrText && (
-            <div className="rounded-xl border border-[#E8E0D5] bg-[#F8F5F0]">
+            <div className="rounded-xl border border-line bg-canvas">
               <button
                 type="button"
                 onClick={() => setShowRawText((s) => !s)}
-                className="flex w-full items-center justify-between px-3.5 py-2 text-xs font-medium text-[#7A7066]"
+                className="flex w-full items-center justify-between px-3.5 py-2 text-xs font-medium text-muted"
               >
                 <span>查看原始识别返回内容</span>
                 {showRawText ? (
@@ -813,7 +822,7 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
                 )}
               </button>
               {showRawText && (
-                <pre className="max-h-36 overflow-auto border-t border-[#E8E0D5] p-3 font-mono text-[11px] whitespace-pre-wrap text-[#2D2823]">
+                <pre className="max-h-36 overflow-auto border-t border-line p-3 font-mono text-xs whitespace-pre-wrap text-ink">
                   {rawOcrText}
                 </pre>
               )}
@@ -823,7 +832,7 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
           <button
             type="submit"
             disabled={saving}
-            className="w-full rounded-xl bg-[#5C7C5E] py-3 text-sm font-medium text-white transition hover:bg-[#4E6B50] disabled:opacity-60"
+            className="w-full rounded-xl bg-accent py-3 text-sm font-medium text-white transition hover:bg-accent-strong disabled:opacity-60"
           >
             {saving ? '入库中...' : '确认无误，保存到食物库'}
           </button>

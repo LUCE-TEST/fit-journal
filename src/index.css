@@ -1,32 +1,209 @@
 @import "tailwindcss";
 
+/*
+ * 轻步 FitJournal 设计系统 v2.1
+ * - 界面 90%+ 中性：暖奶油纸底 + 暖褐墨色 + 一根 1px 发丝线
+ * - 唯一品牌强调色：鼠尾草绿 accent（主按钮、焦点环、当前状态）
+ * - 数据色只出现在数据里：碳水 / 蛋白 / 脂肪 / 饮水 / 心率
+ * - 字体：Manrope（数字与拉丁）+ 系统中文黑体；数字一律等宽
+ * - 字号下限 13px，阅读文字 15px 起
+ */
+
 @theme {
-  --color-canvas: #F8F5F0;
+  --font-sans: "Manrope Variable", -apple-system, BlinkMacSystemFont, "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-mono: "Manrope Variable", ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* 中性色 */
+  --color-canvas: #FAF7F2;
   --color-surface: #FFFFFF;
-  --color-surface-warm: #F3EDE4;
-  --color-border-warm: #E8E0D5;
-  --color-ink: #2D2823;
-  --color-ink-muted: #7A7066;
-  --color-sage: #5C7C5E;
-  --color-carbs: #C98A3E;
-  --color-protein: #B85D43;
-  --color-fat: #8C7A6B;
-  --color-heart: #C96852;
+  --color-subtle: #F4EFE7;
+  --color-sunken: #EBE4D8;
+  --color-line: #E2DACE;
+  --color-line-strong: #C9BEB0;
+  --color-ink: #27241F;
+  --color-muted: #655E55;
+
+  /* 品牌强调色（鼠尾草绿） */
+  --color-accent: #345C40;
+  --color-accent-strong: #264730;
+  --color-accent-soft: #E9F0EA;
+  --color-accent-line: #BFD1C2;
+
+  /* 数据色 */
+  --color-carbs: #B56E00;
+  --color-carbs-strong: #804D00;
+  --color-protein: #C44530;
+  --color-protein-strong: #962F1E;
+  --color-protein-soft: #FCEEEB;
+  --color-fat: #6B655E;
+  --color-water: #0D7FA6;
+  --color-water-strong: #085F7D;
+  --color-water-soft: #E7F4F8;
+  --color-heart: #CE4634;
+
+  /* 字号：13 / 15 / 16 起步，标题收紧 */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.45;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.5;
+  --text-base: 1rem;
+  --text-base--line-height: 1.55;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.4;
+  --text-xl: 1.375rem;
+  --text-xl--line-height: 1.25;
+  --text-2xl: 1.75rem;
+  --text-2xl--line-height: 1.15;
+  --text-3xl: 2.25rem;
+  --text-3xl--line-height: 1.1;
+
+  /* 圆角：消费级 App 的 round 档 10 / 12 / 16 / 20 */
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.75rem;
+  --radius-2xl: 1rem;
+  --radius-3xl: 1.25rem;
+
+  /* 扁平：卡片靠发丝线分层，只有浮层有阴影 */
+  --shadow-sm: 0 1px 2px rgb(18 19 21 / 0.06);
+  --shadow-lg: 0 12px 32px -12px rgb(18 19 21 / 0.22);
+  --shadow-xl: 0 24px 48px -16px rgb(18 19 21 / 0.28);
+  --shadow-2xl: 0 24px 48px -16px rgb(18 19 21 / 0.28);
 }
 
 :root {
   color-scheme: light;
-  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
-  background-color: #F8F5F0;
-  color: #2D2823;
+  background-color: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-feature-settings: "tnum" 1, "cv11" 1;
   -webkit-tap-highlight-color: transparent;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+/* 焦点环：2px 鼠尾草绿，立即出现，不做动画 */
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.skip-link {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 60;
+  padding: 0.625rem 1rem;
+  border-radius: 9999px;
+  background-color: var(--color-ink);
+  color: #FFFFFF;
+  font-size: 0.875rem;
+  font-weight: 600;
+  transform: translateY(-200%);
+}
+.skip-link:focus {
+  transform: translateY(0);
+}
+
+@layer components {
+  /* 页面标题区 */
+  .page-head {
+    @apply flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between;
+  }
+  .page-title {
+    @apply text-2xl font-bold tracking-tight text-ink sm:text-3xl;
+  }
+  .page-sub {
+    @apply mt-1.5 max-w-[46ch] text-sm text-muted;
+  }
+
+  /* 统一卡片：白底 + 1px 发丝线，不叠第二层盒子 */
+  .card {
+    @apply rounded-3xl border border-line bg-surface;
+  }
+  .card-pad {
+    @apply p-5 sm:p-6;
+  }
+  .section-title {
+    @apply text-lg font-bold tracking-tight text-ink;
+  }
+
+  /* 标签：13px / 500，不用大写字距 */
+  .label {
+    @apply text-xs font-medium text-muted;
+  }
+  .num {
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+  }
+
+  /* 按钮：只有一对——实心主按钮 + 描边次按钮，高 44px */
+  .btn {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-5 text-sm font-semibold whitespace-nowrap select-none;
+    transition:
+      transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      background-color 160ms ease,
+      border-color 160ms ease,
+      color 160ms ease;
+  }
+  .btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+  .btn:active:not(:disabled) {
+    transform: translateY(0) scale(0.97);
+  }
+  .btn:disabled {
+    @apply cursor-not-allowed opacity-40;
+  }
+  .btn-primary {
+    @apply bg-accent text-white hover:bg-accent-strong;
+  }
+  .btn-secondary {
+    @apply border border-line-strong bg-surface text-ink hover:border-ink;
+  }
+  .btn-sm {
+    @apply min-h-9 px-3.5 text-xs;
+  }
+
+  /* 图标按钮：44px 热区 */
+  .icon-btn {
+    @apply inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-sunken hover:text-ink;
+  }
+
+  /* 表单字段：48px 高，16px 字（手机不放大页面） */
+  .field {
+    @apply block w-full rounded-xl border border-line-strong bg-surface px-3.5 py-3 text-base text-ink outline-none transition-colors placeholder:text-muted/70 focus:border-accent;
+  }
+
+  /* 分段切换 */
+  .segmented {
+    @apply inline-flex rounded-full border border-line bg-sunken/60 p-1;
+  }
+  .segmented > button {
+    @apply min-h-9 rounded-full px-3.5 text-xs font-semibold text-muted transition-colors;
+  }
+  .segmented > button[aria-pressed="true"],
+  .segmented > button[data-active="true"] {
+    @apply bg-surface text-ink shadow-sm;
+  }
 }
 
 @keyframes softPulse {
-  0%, 100% {
+  0%,
+  100% {
     transform: scale(1);
     opacity: 0.95;
   }
@@ -40,7 +217,37 @@ body {
   animation: softPulse 1.6s ease-in-out infinite;
 }
 
-/* 隐藏数字输入框默认上下箭头，保持极简观感 */
+@keyframes enterUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 切页时只让页面头部入场一次 */
+.page-enter {
+  animation: enterUp 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes sheetUp {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.sheet-enter {
+  animation: sheetUp 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* 隐藏数字输入框默认上下箭头 */
 input[type="number"]::-webkit-inner-spin-button,
 input[type="number"]::-webkit-outer-spin-button {
   -webkit-appearance: none;
@@ -48,4 +255,15 @@ input[type="number"]::-webkit-outer-spin-button {
 }
 input[type="number"] {
   -moz-appearance: textfield;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

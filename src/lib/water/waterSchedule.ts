@@ -69,6 +69,25 @@ export function getNextWaterReminder(
   };
 }
 
+export function computeNextWaterCupMl(args: {
+  goalMl: number;
+  count: number;
+  todayTotalMl: number;
+  todayCount: number;
+}): number {
+  const safeGoal = Math.max(200, Math.round(args.goalMl || DEFAULT_WATER_GOAL_ML));
+  const safeCount = Math.max(1, Math.min(24, Math.round(args.count || DEFAULT_WATER_COUNT)));
+  const baseCupMl = Math.max(50, Math.round(safeGoal / safeCount / 10) * 10);
+  const remainingMl = Math.max(0, Math.round(safeGoal - Math.max(0, args.todayTotalMl)));
+
+  if (remainingMl === 0) return baseCupMl;
+  if (remainingMl < baseCupMl) return remainingMl;
+  if (args.todayCount >= safeCount - 1 && remainingMl <= baseCupMl + 150) {
+    return remainingMl;
+  }
+  return baseCupMl;
+}
+
 export interface WaterDailyStat {
   date: string;
   label: string;
