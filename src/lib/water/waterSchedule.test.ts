@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { WaterLog } from '../../types/domain';
 import {
+  computeNextWaterCupMl,
   computeWaterPeriodStats,
   generateWaterReminderTimes,
   getNextWaterReminder,
@@ -58,5 +59,36 @@ describe('waterSchedule helpers', () => {
     expect(stats.metDays).toBe(1);
     expect(stats.totalCount).toBe(3);
     expect(stats.avgMl).toBe(Math.round(3700 / 7));
+  });
+
+  it('adjusts the final cup to match actual remaining water goal', () => {
+    // 2500 mL / 8 次 -> 常规每杯 310 mL；前 7 次喝 2170 mL，第 8 杯应提示剩余 330 mL
+    expect(
+      computeNextWaterCupMl({
+        goalMl: 2500,
+        count: 8,
+        todayTotalMl: 0,
+        todayCount: 0,
+      })
+    ).toBe(310);
+
+    expect(
+      computeNextWaterCupMl({
+        goalMl: 2500,
+        count: 8,
+        todayTotalMl: 2170,
+        todayCount: 7,
+      })
+    ).toBe(330);
+
+    // 若当天已喝 2350 mL，还差 150 mL（小于常规杯量），直接提示 150 mL
+    expect(
+      computeNextWaterCupMl({
+        goalMl: 2500,
+        count: 8,
+        todayTotalMl: 2350,
+        todayCount: 5,
+      })
+    ).toBe(150);
   });
 });

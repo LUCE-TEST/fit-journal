@@ -14,6 +14,8 @@ interface FoodFormModalProps {
   open: boolean;
   onClose: () => void;
   editingFood?: FoodItem | null;
+  initialName?: string;
+  onSaved?: (food: FoodItem) => void;
   titleOverride?: string;
   subtitleOverride?: string;
   submitLabelOverride?: string;
@@ -27,6 +29,8 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
   open,
   onClose,
   editingFood = null,
+  initialName = '',
+  onSaved,
   titleOverride,
   subtitleOverride,
   submitLabelOverride,
@@ -60,7 +64,7 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
       setFatG(String(editingFood.fatG));
       setCaloriesKcal(String(editingFood.caloriesKcal));
     } else {
-      setName('');
+      setName(initialName);
       setBrand('');
       setCategory('staple');
       setCategoryTouched(false);
@@ -71,7 +75,7 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
       setFatG('');
       setCaloriesKcal('');
     }
-  }, [open, editingFood]);
+  }, [open, editingFood, initialName]);
 
   // 新增未手动改分类时，根据名称和营养素自动推荐分类
   useEffect(() => {
@@ -135,7 +139,8 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
       if (onSaveOverride) {
         await onSaveOverride(payload, editingFood?.id);
       } else {
-        await saveFood(payload, editingFood?.id);
+        const created = await saveFood(payload, editingFood?.id);
+        onSaved?.(created);
       }
       onClose();
     } finally {
@@ -156,7 +161,7 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#7A7066]">
+            <label className="mb-1 block text-xs font-medium text-muted">
               食物名称 *
             </label>
             <input
@@ -165,11 +170,11 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="例如：生大米 / 鸡胸肉 / 西兰花"
-              className="w-full rounded-xl border border-[#E8E0D5] bg-[#F8F5F0] px-3 py-2 text-sm outline-none focus:border-[#5C7C5E]"
+              className="w-full rounded-xl border border-line bg-canvas px-3 py-2 text-sm outline-none focus:border-accent"
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#7A7066]">
+            <label className="mb-1 block text-xs font-medium text-muted">
               品牌 / 备注（可选）
             </label>
             <input
@@ -177,17 +182,17 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
               value={brand}
               onChange={(e) => setBrand(e.target.value)}
               placeholder="例如：五常大米 / 自制"
-              className="w-full rounded-xl border border-[#E8E0D5] bg-[#F8F5F0] px-3 py-2 text-sm outline-none focus:border-[#5C7C5E]"
+              className="w-full rounded-xl border border-line bg-canvas px-3 py-2 text-sm outline-none focus:border-accent"
             />
           </div>
         </div>
 
         {/* 食物分类：主食类 / 肉蛋类 / 蔬菜类 */}
         <div>
-          <label className="mb-1.5 block text-xs font-medium text-[#7A7066]">
+          <label className="mb-1.5 block text-xs font-medium text-muted">
             食物分类（决定智能配餐顺序）
           </label>
-          <div className="grid grid-cols-3 gap-2 rounded-2xl bg-[#F3EDE4] p-1">
+          <div className="grid grid-cols-3 gap-2 rounded-2xl bg-sunken p-1">
             {(['staple', 'meat_egg', 'vegetable'] as FoodCategory[]).map((cat) => (
               <button
                 key={cat}
@@ -198,8 +203,8 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
                 }}
                 className={`rounded-xl py-2 text-xs font-medium transition ${
                   category === cat
-                    ? 'bg-white text-[#2D2823] shadow-2xs'
-                    : 'text-[#7A7066]'
+                    ? 'bg-white text-ink'
+                    : 'text-muted'
                 }`}
               >
                 {FOOD_CATEGORY_LABELS[cat]}
@@ -210,13 +215,13 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
 
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#7A7066]">
+            <label className="mb-1 block text-xs font-medium text-muted">
               计量基准
             </label>
             <select
               value={basisType}
               onChange={(e) => setBasisType(e.target.value as FoodBasisType)}
-              className="w-full rounded-xl border border-[#E8E0D5] bg-[#F8F5F0] px-3 py-2 text-sm outline-none focus:border-[#5C7C5E]"
+              className="w-full rounded-xl border border-line bg-canvas px-3 py-2 text-sm outline-none focus:border-accent"
             >
               <option value="per_100g">每 100 克 (g)</option>
               <option value="per_100ml">每 100 毫升 (mL)</option>
@@ -225,7 +230,7 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
           </div>
           {basisType === 'per_serving' && (
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#7A7066]">
+              <label className="mb-1 block text-xs font-medium text-muted">
                 每份重量 (g)
               </label>
               <input
@@ -234,15 +239,15 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
                 min="1"
                 value={servingSizeG}
                 onChange={(e) => setServingSizeG(e.target.value)}
-                className="w-full rounded-xl border border-[#E8E0D5] bg-[#F8F5F0] px-3 py-2 text-sm outline-none focus:border-[#5C7C5E]"
+                className="w-full rounded-xl border border-line bg-canvas px-3 py-2 text-sm outline-none focus:border-accent"
               />
             </div>
           )}
         </div>
 
         <div className="grid grid-cols-3 gap-3">
-          <div className="rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0] p-3">
-            <label className="block text-xs font-medium text-[#C98A3E]">
+          <div className="rounded-2xl border border-line bg-canvas p-3">
+            <label className="block text-xs font-medium text-carbs">
               碳水 (g)
             </label>
             <input
@@ -252,11 +257,11 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
               required
               value={carbsG}
               onChange={(e) => setCarbsG(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-[#E8E0D5] bg-white px-2.5 py-2 text-sm font-semibold outline-none focus:border-[#C98A3E]"
+              className="mt-1 w-full rounded-xl border border-line bg-white px-2.5 py-2 text-sm font-semibold outline-none focus:border-carbs"
             />
           </div>
-          <div className="rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0] p-3">
-            <label className="block text-xs font-medium text-[#B85D43]">
+          <div className="rounded-2xl border border-line bg-canvas p-3">
+            <label className="block text-xs font-medium text-protein">
               蛋白质 (g)
             </label>
             <input
@@ -266,11 +271,11 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
               required
               value={proteinG}
               onChange={(e) => setProteinG(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-[#E8E0D5] bg-white px-2.5 py-2 text-sm font-semibold outline-none focus:border-[#B85D43]"
+              className="mt-1 w-full rounded-xl border border-line bg-white px-2.5 py-2 text-sm font-semibold outline-none focus:border-protein"
             />
           </div>
-          <div className="rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0] p-3">
-            <label className="block text-xs font-medium text-[#8C7A6B]">
+          <div className="rounded-2xl border border-line bg-canvas p-3">
+            <label className="block text-xs font-medium text-fat">
               脂肪 (g)
             </label>
             <input
@@ -280,13 +285,13 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
               required
               value={fatG}
               onChange={(e) => setFatG(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-[#E8E0D5] bg-white px-2.5 py-2 text-sm font-semibold outline-none focus:border-[#8C7A6B]"
+              className="mt-1 w-full rounded-xl border border-line bg-white px-2.5 py-2 text-sm font-semibold outline-none focus:border-fat"
             />
           </div>
         </div>
 
         {hasPer100Overflow && (
-          <div className="flex items-start gap-2 rounded-2xl border border-[#B85D43]/30 bg-[#FDF2EE] p-3 text-xs text-[#8E402B]">
+          <div className="flex items-start gap-2 rounded-2xl border border-protein/30 bg-protein-soft p-3 text-xs text-protein-strong">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
               注意：当前「每 100g」下的碳水 + 蛋白 + 脂肪合计为{' '}
@@ -298,13 +303,13 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
 
         <div>
           <div className="mb-1 flex items-center justify-between">
-            <label className="text-xs font-medium text-[#7A7066]">
+            <label className="text-xs font-medium text-muted">
               热量 (kcal / 千卡)
             </label>
             <button
               type="button"
               onClick={autoCalcKcal}
-              className="text-xs font-medium text-[#5C7C5E] hover:underline"
+              className="text-xs font-medium text-accent hover:underline"
             >
               按三大营养素推算
             </button>
@@ -316,14 +321,14 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
             value={caloriesKcal}
             onChange={(e) => setCaloriesKcal(e.target.value)}
             placeholder="留空将自动根据 4C+4P+9F 估算"
-            className="w-full rounded-xl border border-[#E8E0D5] bg-[#F8F5F0] px-3 py-2 text-sm font-semibold outline-none focus:border-[#5C7C5E]"
+            className="w-full rounded-xl border border-line bg-canvas px-3 py-2 text-sm font-semibold outline-none focus:border-accent"
           />
         </div>
 
         <button
           type="submit"
           disabled={saving}
-          className="w-full rounded-xl bg-[#5C7C5E] py-3 text-sm font-medium text-white transition hover:bg-[#4E6B50] disabled:opacity-60"
+          className="w-full rounded-xl bg-accent py-3 text-sm font-medium text-white transition hover:bg-accent-strong disabled:opacity-60"
         >
           {saving ? '保存中...' : (submitLabelOverride ?? '保存到食物库')}
         </button>

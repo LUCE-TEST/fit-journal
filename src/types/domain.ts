@@ -127,6 +127,39 @@ export interface DailyRecipePlan {
   meals: MealRecipePlan[];
 }
 
+export interface SavedDietPlanAllocation {
+  foodId: string;
+  foodName: string;
+  category: FoodCategory;
+  basisType: FoodBasisType;
+  amountG: number;
+  servings: number | null;
+  caloriesKcal: number;
+  carbsG: number;
+  proteinG: number;
+  fatG: number;
+}
+
+export interface SavedDietPlan {
+  id: string;
+  logDate: string;
+  savedAt: string;
+  source: 'smart' | 'marked';
+  basis: 'total' | 'remaining';
+  allocations: SavedDietPlanAllocation[];
+  totals: MacroTargets;
+  confirmedMealIds?: string[];
+  confirmedAt?: string | null;
+}
+
+export interface PendingMealDraft {
+  logDate: string;
+  mealType: MealType;
+  searchKeyword: string;
+  openModalAfterReturn: boolean;
+  preselectedFoodId?: string | null;
+}
+
 export interface ExportBackupData {
   version: 1;
   exportedAt: string;

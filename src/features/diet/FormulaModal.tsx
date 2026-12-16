@@ -176,7 +176,7 @@ export const FormulaModal: React.FC<FormulaModalProps> = ({ open, onClose }) => 
           <button
             type="button"
             onClick={startCreate}
-            className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-[#5C7C5E] bg-[#5C7C5E]/8 py-3 text-sm font-medium text-[#5C7C5E] transition hover:bg-[#5C7C5E]/15"
+            className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-accent bg-accent/8 py-3 text-sm font-medium text-accent transition hover:bg-accent/15"
           >
             <Plus className="h-4 w-4" />
             创建新公式（支持自由数学公式）
@@ -198,8 +198,8 @@ export const FormulaModal: React.FC<FormulaModalProps> = ({ open, onClose }) => 
                   key={f.id}
                   className={`rounded-2xl border p-4 transition ${
                     active
-                      ? 'border-[#5C7C5E] bg-[#5C7C5E]/6'
-                      : 'border-[#E8E0D5] bg-[#F8F5F0]/70'
+                      ? 'border-accent bg-accent/6'
+                      : 'border-line bg-canvas/70'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-3">
@@ -208,29 +208,29 @@ export const FormulaModal: React.FC<FormulaModalProps> = ({ open, onClose }) => 
                       onClick={() => void setActiveFormula(f.id)}
                     >
                       <div className="flex items-center gap-2">
-                        <span className="text-sm font-semibold text-[#2D2823]">
+                        <span className="text-sm font-semibold text-ink">
                           {f.name}
                         </span>
                         {active && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-[#5C7C5E] px-2 py-0.5 text-[10px] font-medium text-white">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-xs font-medium text-white">
                             <Check className="h-3 w-3" />
                             使用中
                           </span>
                         )}
                       </div>
                       {f.description && (
-                        <p className="mt-1 text-xs text-[#7A7066]">
+                        <p className="mt-1 text-xs text-muted">
                           {f.description}
                         </p>
                       )}
-                      <div className="mt-2 text-xs font-medium text-[#2D2823]">
+                      <div className="mt-2 text-xs font-medium text-ink">
                         {previewText}
                       </div>
-                      <div className="mt-1.5 flex flex-wrap gap-2 text-[11px] text-[#7A7066]">
+                      <div className="mt-1.5 flex flex-wrap gap-2 text-xs text-muted">
                         <span>碳水: {f.carbsExpr}</span>
                         <span>· 蛋白: {f.proteinExpr}</span>
                         <span>· 脂肪: {f.fatExpr}</span>
-                        <span className="text-[#9F6824]">
+                        <span className="text-carbs-strong">
                           · 蒸生米: ×{f.riceWaterRatio ?? 1.5}
                         </span>
                       </div>
@@ -241,7 +241,7 @@ export const FormulaModal: React.FC<FormulaModalProps> = ({ open, onClose }) => 
                         <button
                           type="button"
                           onClick={() => void setActiveFormula(f.id)}
-                          className="rounded-xl bg-white px-2.5 py-1.5 text-xs font-medium text-[#5C7C5E] ring-1 ring-[#E8E0D5] hover:bg-[#F3EDE4]"
+                          className="rounded-xl bg-white px-2.5 py-1.5 text-xs font-medium text-accent ring-1 ring-line hover:bg-sunken"
                         >
                           启用
                         </button>
@@ -250,7 +250,7 @@ export const FormulaModal: React.FC<FormulaModalProps> = ({ open, onClose }) => 
                         type="button"
                         onClick={() => startEdit(f)}
                         title="编辑公式"
-                        className="rounded-xl p-1.5 text-[#7A7066] hover:bg-white hover:text-[#2D2823]"
+                        className="rounded-xl p-1.5 text-muted hover:bg-white hover:text-ink"
                       >
                         <Edit3 className="h-4 w-4" />
                       </button>
@@ -259,7 +259,7 @@ export const FormulaModal: React.FC<FormulaModalProps> = ({ open, onClose }) => 
                           type="button"
                           onClick={() => void deleteFormula(f.id)}
                           title="删除公式"
-                          className="rounded-xl p-1.5 text-[#7A7066] hover:bg-white hover:text-[#B85D43]"
+                          className="rounded-xl p-1.5 text-muted hover:bg-white hover:text-protein"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
@@ -275,7 +275,7 @@ export const FormulaModal: React.FC<FormulaModalProps> = ({ open, onClose }) => 
         <form onSubmit={handleSave} className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#7A7066]">
+              <label className="mb-1 block text-xs font-medium text-muted">
                 公式名称 *
               </label>
               <input
@@ -284,11 +284,11 @@ export const FormulaModal: React.FC<FormulaModalProps> = ({ open, onClose }) => 
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="例如：我的碳循环低脂日"
-                className="w-full rounded-xl border border-[#E8E0D5] bg-[#F8F5F0] px-3 py-2 text-sm outline-none focus:border-[#5C7C5E]"
+                className="w-full rounded-xl border border-line bg-canvas px-3 py-2 text-sm outline-none focus:border-accent"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#7A7066]">
+              <label className="mb-1 block text-xs font-medium text-muted">
                 备注说明（可选）
               </label>
               <input
@@ -296,26 +296,23 @@ export const FormulaModal: React.FC<FormulaModalProps> = ({ open, onClose }) => 
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="例如：周中爬楼梯日适用"
-                className="w-full rounded-xl border border-[#E8E0D5] bg-[#F8F5F0] px-3 py-2 text-sm outline-none focus:border-[#5C7C5E]"
+                className="w-full rounded-xl border border-line bg-canvas px-3 py-2 text-sm outline-none focus:border-accent"
               />
             </div>
           </div>
 
           {/* 快捷系数 vs 自由数学公式切换 */}
-          <div className="flex gap-2 rounded-xl bg-[#F3EDE4] p-1">
+          <div className="segmented grid w-full grid-cols-2">
             <button
               type="button"
+              aria-pressed={mode === 'multiplier'}
               onClick={() => setMode('multiplier')}
-              className={`flex-1 rounded-lg py-2 text-xs font-medium transition ${
-                mode === 'multiplier'
-                  ? 'bg-white text-[#2D2823] shadow-xs'
-                  : 'text-[#7A7066]'
-              }`}
             >
-              每公斤系数（快捷）
+              每公斤体重对应克数（快捷）
             </button>
             <button
               type="button"
+              aria-pressed={mode === 'expression'}
               onClick={() => {
                 setMode('expression');
                 if (!editingId) {
@@ -324,21 +321,16 @@ export const FormulaModal: React.FC<FormulaModalProps> = ({ open, onClose }) => 
                   setFatExpr(`weight * ${fatMult || '0.7'}`);
                 }
               }}
-              className={`flex-1 rounded-lg py-2 text-xs font-medium transition ${
-                mode === 'expression'
-                  ? 'bg-white text-[#2D2823] shadow-xs'
-                  : 'text-[#7A7066]'
-              }`}
             >
-              自由数学公式（进阶）
+              自定义数学公式（进阶）
             </button>
           </div>
 
           {mode === 'multiplier' ? (
             <div className="grid grid-cols-3 gap-3">
-              <div className="rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0] p-3">
-                <label className="block text-xs font-medium text-[#C98A3E]">
-                  碳水 (g/kg)
+              <div className="rounded-2xl border border-line bg-canvas p-3">
+                <label className="block text-xs font-medium text-carbs-strong">
+                  碳水 (克/公斤)
                 </label>
                 <input
                   type="number"
@@ -346,12 +338,12 @@ export const FormulaModal: React.FC<FormulaModalProps> = ({ open, onClose }) => 
                   min="0"
                   value={carbsMult}
                   onChange={(e) => setCarbsMult(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-[#E8E0D5] bg-white px-2.5 py-2 text-sm font-semibold outline-none focus:border-[#C98A3E]"
+                  className="mt-1.5 w-full rounded-xl border border-line bg-white px-2.5 py-2 text-sm font-semibold outline-none focus:border-carbs"
                 />
               </div>
-              <div className="rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0] p-3">
-                <label className="block text-xs font-medium text-[#B85D43]">
-                  蛋白质 (g/kg)
+              <div className="rounded-2xl border border-line bg-canvas p-3">
+                <label className="block text-xs font-medium text-protein-strong">
+                  蛋白质 (克/公斤)
                 </label>
                 <input
                   type="number"
@@ -359,12 +351,12 @@ export const FormulaModal: React.FC<FormulaModalProps> = ({ open, onClose }) => 
                   min="0"
                   value={proteinMult}
                   onChange={(e) => setProteinMult(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-[#E8E0D5] bg-white px-2.5 py-2 text-sm font-semibold outline-none focus:border-[#B85D43]"
+                  className="mt-1.5 w-full rounded-xl border border-line bg-white px-2.5 py-2 text-sm font-semibold outline-none focus:border-protein"
                 />
               </div>
-              <div className="rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0] p-3">
-                <label className="block text-xs font-medium text-[#8C7A6B]">
-                  脂肪 (g/kg)
+              <div className="rounded-2xl border border-line bg-canvas p-3">
+                <label className="block text-xs font-medium text-fat">
+                  脂肪 (克/公斤)
                 </label>
                 <input
                   type="number"
@@ -372,20 +364,20 @@ export const FormulaModal: React.FC<FormulaModalProps> = ({ open, onClose }) => 
                   min="0"
                   value={fatMult}
                   onChange={(e) => setFatMult(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-[#E8E0D5] bg-white px-2.5 py-2 text-sm font-semibold outline-none focus:border-[#8C7A6B]"
+                  className="mt-1.5 w-full rounded-xl border border-line bg-white px-2.5 py-2 text-sm font-semibold outline-none focus:border-fat"
                 />
               </div>
             </div>
           ) : (
             <div className="space-y-3">
-              <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-[#F3EDE4]/70 px-3 py-2 text-[11px] text-[#7A7066]">
+              <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-sunken/70 px-3 py-2 text-xs text-muted">
                 <span>快捷插入：</span>
                 {['weight', ' + ', ' - ', ' * ', ' / ', '(', ')'].map((tk) => (
                   <button
                     key={tk}
                     type="button"
                     onClick={() => insertToken(tk)}
-                    className="rounded-lg border border-[#E8E0D5] bg-white px-2 py-0.5 font-mono text-[#2D2823] hover:bg-[#F8F5F0]"
+                    className="rounded-lg border border-line bg-white px-2 py-0.5 font-mono text-ink hover:bg-canvas"
                   >
                     {tk.trim()}
                   </button>
@@ -393,24 +385,24 @@ export const FormulaModal: React.FC<FormulaModalProps> = ({ open, onClose }) => 
               </div>
 
               <div>
-                <label className="mb-1 flex justify-between text-xs font-medium text-[#C98A3E]">
+                <label className="mb-1 flex justify-between text-xs font-medium text-carbs">
                   <span>碳水化合物公式 (g)</span>
-                  <span className="text-[#7A7066]">示例: (weight * 24 - 300) * 0.4 / 4</span>
+                  <span className="text-muted">示例: (weight * 24 - 300) * 0.4 / 4</span>
                 </label>
                 <input
                   type="text"
                   value={carbsExpr}
                   onFocus={() => setFocusedField('carbs')}
                   onChange={(e) => setCarbsExpr(e.target.value)}
-                  className="w-full rounded-xl border border-[#E8E0D5] bg-[#F8F5F0] px-3 py-2 font-mono text-sm outline-none focus:border-[#C98A3E]"
+                  className="w-full rounded-xl border border-line bg-canvas px-3 py-2 font-mono text-sm outline-none focus:border-carbs"
                 />
                 {!validation.c.valid && (
-                  <p className="mt-1 text-xs text-[#B85D43]">{validation.c.error}</p>
+                  <p className="mt-1 text-xs text-protein">{validation.c.error}</p>
                 )}
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-[#B85D43]">
+                <label className="mb-1 block text-xs font-medium text-protein">
                   蛋白质公式 (g)
                 </label>
                 <input
@@ -418,15 +410,15 @@ export const FormulaModal: React.FC<FormulaModalProps> = ({ open, onClose }) => 
                   value={proteinExpr}
                   onFocus={() => setFocusedField('protein')}
                   onChange={(e) => setProteinExpr(e.target.value)}
-                  className="w-full rounded-xl border border-[#E8E0D5] bg-[#F8F5F0] px-3 py-2 font-mono text-sm outline-none focus:border-[#B85D43]"
+                  className="w-full rounded-xl border border-line bg-canvas px-3 py-2 font-mono text-sm outline-none focus:border-protein"
                 />
                 {!validation.p.valid && (
-                  <p className="mt-1 text-xs text-[#B85D43]">{validation.p.error}</p>
+                  <p className="mt-1 text-xs text-protein">{validation.p.error}</p>
                 )}
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-[#8C7A6B]">
+                <label className="mb-1 block text-xs font-medium text-fat">
                   脂肪公式 (g)
                 </label>
                 <input
@@ -434,23 +426,23 @@ export const FormulaModal: React.FC<FormulaModalProps> = ({ open, onClose }) => 
                   value={fatExpr}
                   onFocus={() => setFocusedField('fat')}
                   onChange={(e) => setFatExpr(e.target.value)}
-                  className="w-full rounded-xl border border-[#E8E0D5] bg-[#F8F5F0] px-3 py-2 font-mono text-sm outline-none focus:border-[#8C7A6B]"
+                  className="w-full rounded-xl border border-line bg-canvas px-3 py-2 font-mono text-sm outline-none focus:border-fat"
                 />
                 {!validation.f.valid && (
-                  <p className="mt-1 text-xs text-[#B85D43]">{validation.f.error}</p>
+                  <p className="mt-1 text-xs text-protein">{validation.f.error}</p>
                 )}
               </div>
             </div>
           )}
 
           {/* 蒸米饭加水/熟重系数（仅对生米饭生效） */}
-          <div className="rounded-2xl border border-[#C98A3E]/30 bg-[#FFFBF5] p-3.5">
+          <div className="rounded-2xl border border-carbs/30 bg-subtle p-3.5">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <label className="block text-xs font-semibold text-[#9F6824]">
+                <label className="block text-xs font-semibold text-carbs-strong">
                   🍚 蒸米饭公式系数（仅对生米饭有效，对其他食物无效）
                 </label>
-                <p className="mt-0.5 text-[11px] text-[#7A7066]">
+                <p className="mt-0.5 text-xs text-muted">
                   公式：生米饭 × {Number(riceWaterRatio) > 0 ? riceWaterRatio : '1.5'} = 需加水量 / 熟米饭重（例：100g 生米需加{' '}
                   <strong>
                     {Math.round(
@@ -473,46 +465,46 @@ export const FormulaModal: React.FC<FormulaModalProps> = ({ open, onClose }) => 
                 value={riceWaterRatio}
                 onChange={(e) => setRiceWaterRatio(e.target.value)}
                 aria-label="蒸米饭系数"
-                className="w-24 rounded-xl border border-[#C98A3E]/40 bg-white px-3 py-1.5 text-sm font-semibold text-[#2D2823] outline-none focus:border-[#C98A3E]"
+                className="w-24 rounded-xl border border-carbs/40 bg-white px-3 py-1.5 text-sm font-semibold text-ink outline-none focus:border-carbs"
               />
             </div>
           </div>
 
           {/* 实时试算预览卡 */}
-          <div className="rounded-2xl border border-[#E8E0D5] bg-[#F3EDE4]/70 p-3.5">
-            <div className="flex items-center gap-1.5 text-xs font-medium text-[#5C7C5E]">
+          <div className="rounded-2xl border border-line bg-sunken/70 p-3.5">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-accent">
               <Sparkles className="h-3.5 w-3.5" />
               按当前体重 {profile.currentWeightKg} kg 实时试算：
             </div>
             {validation.preview ? (
               <div className="mt-2 grid grid-cols-4 gap-2 text-center">
                 <div className="rounded-xl bg-white py-2">
-                  <div className="text-[11px] text-[#7A7066]">总热量</div>
-                  <div className="text-sm font-semibold text-[#2D2823]">
+                  <div className="text-xs text-muted">总热量</div>
+                  <div className="text-sm font-semibold text-ink">
                     {validation.preview.caloriesKcal} kcal
                   </div>
                 </div>
                 <div className="rounded-xl bg-white py-2">
-                  <div className="text-[11px] text-[#C98A3E]">碳水</div>
-                  <div className="text-sm font-semibold text-[#2D2823]">
+                  <div className="text-xs text-carbs">碳水</div>
+                  <div className="text-sm font-semibold text-ink">
                     {validation.preview.carbsG} g
                   </div>
                 </div>
                 <div className="rounded-xl bg-white py-2">
-                  <div className="text-[11px] text-[#B85D43]">蛋白质</div>
-                  <div className="text-sm font-semibold text-[#2D2823]">
+                  <div className="text-xs text-protein">蛋白质</div>
+                  <div className="text-sm font-semibold text-ink">
                     {validation.preview.proteinG} g
                   </div>
                 </div>
                 <div className="rounded-xl bg-white py-2">
-                  <div className="text-[11px] text-[#8C7A6B]">脂肪</div>
-                  <div className="text-sm font-semibold text-[#2D2823]">
+                  <div className="text-xs text-fat">脂肪</div>
+                  <div className="text-sm font-semibold text-ink">
                     {validation.preview.fatG} g
                   </div>
                 </div>
               </div>
             ) : (
-              <p className="mt-1 text-xs text-[#B85D43]">
+              <p className="mt-1 text-xs text-protein">
                 存在语法或参数错误，请修正后查看试算结果
               </p>
             )}
@@ -522,14 +514,14 @@ export const FormulaModal: React.FC<FormulaModalProps> = ({ open, onClose }) => 
             <button
               type="button"
               onClick={() => setShowEditor(false)}
-              className="flex-1 rounded-xl border border-[#E8E0D5] bg-white py-2.5 text-sm font-medium text-[#7A7066] hover:bg-[#F8F5F0]"
+              className="flex-1 rounded-xl border border-line bg-white py-2.5 text-sm font-medium text-muted hover:bg-canvas"
             >
               返回列表
             </button>
             <button
               type="submit"
               disabled={saving || !validation.preview}
-              className="flex-1 rounded-xl bg-[#5C7C5E] py-2.5 text-sm font-medium text-white transition hover:bg-[#4E6B50] disabled:opacity-50"
+              className="flex-1 rounded-xl bg-accent py-2.5 text-sm font-medium text-white transition hover:bg-accent-strong disabled:opacity-50"
             >
               {saving ? '保存中...' : '保存并使用'}
             </button>

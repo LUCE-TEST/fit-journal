@@ -3,8 +3,8 @@ import {
   AlertTriangle,
   ArrowRight,
   Check,
-  CheckCircle2,
   ChefHat,
+  ClipboardList,
   Clock,
   Loader2,
   Pin,
@@ -13,6 +13,7 @@ import {
   Sparkles,
   Utensils,
 } from 'lucide-react';
+import { formatDisplayDate } from '../../lib/date';
 import {
   calculatePriorityMealPlan,
   selectSmartDailyFoods,
@@ -39,6 +40,7 @@ interface AutoPlanCardProps {
   consumed: MacroTargets;
   weightKg: number;
   weightUpdatedTick?: number;
+  onCloseModal?: () => void;
 }
 
 const STEP_STYLE: Record<
@@ -46,19 +48,19 @@ const STEP_STYLE: Record<
   { badge: string; accent: string; ring: string }
 > = {
   1: {
-    badge: 'bg-[#C98A3E]/15 text-[#9F6824]',
-    accent: 'text-[#C98A3E]',
-    ring: 'border-[#C98A3E]/30 bg-[#FFFBF5]',
+    badge: 'bg-carbs/15 text-carbs-strong',
+    accent: 'text-carbs-strong',
+    ring: 'border-carbs/30 bg-subtle',
   },
   2: {
-    badge: 'bg-[#B85D43]/15 text-[#98422B]',
-    accent: 'text-[#B85D43]',
-    ring: 'border-[#B85D43]/30 bg-[#FDF7F5]',
+    badge: 'bg-protein/15 text-protein-strong',
+    accent: 'text-protein-strong',
+    ring: 'border-protein/30 bg-protein-soft/75',
   },
   3: {
-    badge: 'bg-[#5C7C5E]/15 text-[#3F5D41]',
-    accent: 'text-[#5C7C5E]',
-    ring: 'border-[#5C7C5E]/30 bg-[#F4F8F4]',
+    badge: 'bg-accent/15 text-accent-strong',
+    accent: 'text-accent-strong',
+    ring: 'border-accent/30 bg-accent-soft/75',
   },
 };
 
@@ -81,7 +83,7 @@ function buildLocalFallbackRecipes(args: {
     rawRiceTotal > 0 ? Math.max(0, Math.round(rawRiceTotal - lunchRice)) : 0;
 
   return {
-    summary: `本机离线模式下已根据 ${s1.name}、${m1.name}、${v1.name} 为你生成三餐家常减脂搭配与做法（登录阿里云端账号可调用大模型定制更多变式菜谱）。`,
+    summary: `本机离线模式下已根据 ${s1.name}、${m1.name}、${v1.name} 为你生成三餐家常减脂搭配与做法（登录云端账号可调用大模型定制更多变式菜谱）。`,
     source: 'builtin',
     meals: [
       {
@@ -158,12 +160,28 @@ function buildLocalFallbackRecipes(args: {
   };
 }
 
+function assignMealForAllocation(
+  item: PlannedFoodAllocation,
+  index: number,
+  mode: 'split' | MealType
+): MealType {
+  if (mode !== 'split') return mode;
+  if (item.category === 'staple') {
+    return index % 2 === 0 ? 'lunch' : 'dinner';
+  }
+  if (item.category === 'meat_egg') {
+    return index === 0 ? 'breakfast' : index % 2 === 1 ? 'lunch' : 'dinner';
+  }
+  return index % 2 === 0 ? 'lunch' : 'dinner';
+}
+
 export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
   logDate,
   targets,
   consumed,
   weightKg,
   weightUpdatedTick = 0,
+  onCloseModal,
 }) => {
   const {
     foods,
@@ -176,13 +194,18 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
     setPlannedFoods,
     togglePlannedFood,
     addMealLog,
+    addMealLogsBatch,
+    saveDailyPlan,
+    markDailyPlanConfirmed,
     setActiveTab,
     openMasterCatalog,
     showToast,
   } = useApp();
 
   const [planBasis, setPlanBasis] = useState<'total' | 'remaining'>('total');
-  const [targetMeal, setTargetMeal] = useState<MealType>('lunch');
+  const [singleMeal, setSingleMeal] = useState<MealType>('lunch');
+  const [batchMealMode, setBatchMealMode] = useState<'split' | MealType>('split');
+  const [confirmPanelOpen, setConfirmPanelOpen] = useState(false);
   const [applying, setApplying] = useState(false);
   const [variantIndex, setVariantIndex] = useState(0);
   const [recipePlan, setRecipePlan] = useState<DailyRecipePlan | null>(null);
@@ -208,7 +231,6 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
     [foods, variantIndex]
   );
 
-  // 当用户输入或更新当日体重后，若尚未标记食材则自动切换/保持为智能选配
   useEffect(() => {
     if (weightUpdatedTick > 0 && markedFoods.length === 0) {
       setDietPlanSource('smart');
@@ -240,6 +262,18 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
   const plan = useMemo(
     () => calculatePriorityMealPlan(activeFoods, effectiveTargets),
     [activeFoods, effectiveTargets]
+  );
+
+  const nonZeroAllocations = useMemo(
+    () => plan.allocations.filter((a) => a.amountG > 0),
+    [plan.allocations]
+  );
+
+  const projectedAfterPlan = Math.round(
+    consumed.caloriesKcal + plan.totals.caloriesKcal
+  );
+  const budgetDiffAfterPlan = Math.round(
+    targets.caloriesKcal - projectedAfterPlan
   );
 
   const handleLockSmartFoods = async () => {
@@ -295,7 +329,7 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
     if (item.amountG <= 0) return;
     await addMealLog({
       logDate,
-      mealType: targetMeal,
+      mealType: singleMeal,
       foodId: item.food.id,
       foodNameSnapshot: item.food.name,
       amountG: item.amountG,
@@ -307,123 +341,129 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
     });
   };
 
-  const handleApplyAll = async () => {
-    const nonZero = plan.allocations.filter((a) => a.amountG > 0);
-    if (nonZero.length === 0) {
+  const handleSaveAsPlan = () => {
+    if (nonZeroAllocations.length === 0) {
+      showToast('当前没有可保存的配餐项目', 'info');
+      return;
+    }
+    saveDailyPlan({
+      id: `${logDate}-${Date.now()}`,
+      logDate,
+      savedAt: new Date().toISOString(),
+      source: dietPlanSource,
+      basis: planBasis,
+      allocations: nonZeroAllocations.map((a) => ({
+        foodId: a.food.id,
+        foodName: a.food.name,
+        category: a.category,
+        basisType: a.food.basisType,
+        amountG: a.amountG,
+        servings: a.servings,
+        caloriesKcal: a.caloriesKcal,
+        carbsG: a.carbsG,
+        proteinG: a.proteinG,
+        fatG: a.fatG,
+      })),
+      totals: plan.totals,
+      confirmedMealIds: [],
+      confirmedAt: null,
+    });
+    onCloseModal?.();
+  };
+
+  const handleConfirmBatchLog = async () => {
+    if (nonZeroAllocations.length === 0) {
       showToast('当前没有可记入的非零分量食材', 'info');
       return;
     }
     setApplying(true);
     try {
-      for (const item of nonZero) {
-        await addMealLog({
-          logDate,
-          mealType: targetMeal,
-          foodId: item.food.id,
-          foodNameSnapshot: item.food.name,
-          amountG: item.amountG,
-          servings: item.servings,
-          caloriesKcal: item.caloriesKcal,
-          carbsG: item.carbsG,
-          proteinG: item.proteinG,
-          fatG: item.fatG,
-        });
-      }
-      showToast(`已将 ${nonZero.length} 项配餐记入${MEAL_LABELS[targetMeal]}`);
+      const batchPayload = nonZeroAllocations.map((item, idx) => ({
+        logDate,
+        mealType: assignMealForAllocation(item, idx, batchMealMode),
+        foodId: item.food.id,
+        foodNameSnapshot: item.food.name,
+        amountG: item.amountG,
+        servings: item.servings,
+        caloriesKcal: item.caloriesKcal,
+        carbsG: item.carbsG,
+        proteinG: item.proteinG,
+        fatG: item.fatG,
+      }));
+      const modeText =
+        batchMealMode === 'split'
+          ? '早/午/晚分餐'
+          : MEAL_LABELS[batchMealMode];
+      const created = await addMealLogsBatch(
+        batchPayload,
+        `已记入 ${formatDisplayDate(logDate)} ${modeText}（${batchPayload.length} 项）`
+      );
+      markDailyPlanConfirmed(
+        logDate,
+        created.map((m) => m.id)
+      );
+      setConfirmPanelOpen(false);
+      onCloseModal?.();
     } finally {
       setApplying(false);
     }
   };
 
   return (
-    <section className="rounded-3xl border border-[#E8E0D5] bg-white p-5 shadow-2xs sm:p-6">
-      {/* 标题与切换控制栏 */}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Sparkles className="h-4 w-4 text-[#5C7C5E]" />
-            <h2 className="text-base font-semibold text-[#2D2823]">
-              智能配餐计算（① 主食吃够碳水 → ② 肉蛋类填充 → ③ 蔬菜类补充）
-            </h2>
-          </div>
-          <p className="mt-1 text-xs text-[#7A7066]">
-            当前按 <span className="font-semibold text-[#2D2823]">{weightKg} kg</span> 体重目标，从「我的饮食库」优先用主食满足碳水后，再用肉蛋类和蔬菜类补充（生米蒸饭系数 ×{riceWaterRatio}）
-          </p>
-        </div>
+    <div className="space-y-4">
+      {/* 精简头部说明与两组切换 */}
+      <div className="flex flex-col gap-3 border-b border-line pb-4 lg:flex-row lg:items-center lg:justify-between">
+        <p className="text-xs text-muted">
+          按 <strong className="text-ink">{weightKg} kg</strong> 体重计算：主食补碳水 → 肉蛋补蛋白脂肪 → 蔬菜补充纤维（生米蒸饭 ×{riceWaterRatio}）
+        </p>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* 食材来源切换：智能选配 vs 仅用已标记 */}
-          <div className="inline-flex rounded-xl bg-[#F3EDE4] p-1">
+          <div className="segmented" role="group" aria-label="配餐食材来源">
             <button
               type="button"
+              aria-pressed={dietPlanSource === 'smart'}
               onClick={() => setDietPlanSource('smart')}
-              className={`rounded-lg px-3 py-1 text-xs font-medium transition ${
-                dietPlanSource === 'smart'
-                  ? 'bg-white text-[#2D2823] shadow-2xs'
-                  : 'text-[#7A7066]'
-              }`}
             >
-              ✨ 按体重智能选配
+              按体重智能选配
             </button>
             <button
               type="button"
+              aria-pressed={dietPlanSource === 'marked'}
               onClick={() => setDietPlanSource('marked')}
-              className={`rounded-lg px-3 py-1 text-xs font-medium transition ${
-                dietPlanSource === 'marked'
-                  ? 'bg-white text-[#2D2823] shadow-2xs'
-                  : 'text-[#7A7066]'
-              }`}
             >
-              ✓ 仅用已标记 ({markedFoods.length})
+              已标记 ({markedFoods.length})
             </button>
           </div>
 
-          <div className="inline-flex rounded-xl bg-[#F3EDE4] p-1">
+          <div className="segmented" role="group" aria-label="配餐热量基准">
             <button
               type="button"
+              aria-pressed={planBasis === 'total'}
               onClick={() => setPlanBasis('total')}
-              className={`rounded-lg px-3 py-1 text-xs font-medium transition ${
-                planBasis === 'total'
-                  ? 'bg-white text-[#2D2823] shadow-2xs'
-                  : 'text-[#7A7066]'
-              }`}
             >
               按今日总目标
             </button>
             <button
               type="button"
+              aria-pressed={planBasis === 'remaining'}
               onClick={() => setPlanBasis('remaining')}
-              className={`rounded-lg px-3 py-1 text-xs font-medium transition ${
-                planBasis === 'remaining'
-                  ? 'bg-white text-[#2D2823] shadow-2xs'
-                  : 'text-[#7A7066]'
-              }`}
             >
-              按当前剩余缺口
+              按剩余缺口
             </button>
           </div>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('foods')}
-            className="inline-flex items-center gap-1 rounded-xl border border-[#E8E0D5] bg-[#F8F5F0] px-3 py-1.5 text-xs font-medium text-[#2D2823] hover:bg-[#F3EDE4]"
-          >
-            <Utensils className="h-3.5 w-3.5 text-[#5C7C5E]" />
-            管理我的饮食库
-          </button>
         </div>
       </div>
 
       {/* 智能选配操作条 */}
       {dietPlanSource === 'smart' && foods.length > 0 && (
-        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#5C7C5E]/25 bg-[#F4F8F4] px-3.5 py-2.5">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-[#3F5D41]">
-            <span className="font-medium">
-              已按 {weightKg} kg 目标从「我的饮食库」智能搭配 {smartSelection.foods.length} 项食材
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-accent-line bg-accent-soft px-3.5 py-2.5">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-accent-strong">
+            <span className="font-semibold">
+              已从「我的饮食库」选配 {smartSelection.foods.length} 项食材
             </span>
             {weightUpdatedTick > 0 && (
-              <span className="rounded-full bg-[#5C7C5E] px-2 py-0.5 text-[10px] font-medium text-white">
-                体重已更新并重算
+              <span className="rounded-full bg-accent px-2 py-0.5 text-xs font-medium text-white">
+                已随体重重算
               </span>
             )}
           </div>
@@ -433,30 +473,45 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
               type="button"
               disabled={!smartSelection.hasAlternatives}
               onClick={() => setVariantIndex((v) => v + 1)}
-              className="inline-flex items-center gap-1 rounded-xl border border-[#D4DFD4] bg-white px-3 py-1.5 text-xs font-medium text-[#2D2823] transition hover:border-[#5C7C5E] hover:text-[#5C7C5E] disabled:opacity-45"
+              className="inline-flex min-h-9 items-center gap-1 rounded-full border border-accent-line bg-surface px-3 text-xs font-semibold text-ink transition-colors hover:border-accent hover:text-accent disabled:opacity-45"
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              换一套搭配
+              换一套
             </button>
 
             <button
               type="button"
               disabled={smartSelection.foods.length === 0}
               onClick={() => void handleLockSmartFoods()}
-              className="inline-flex items-center gap-1 rounded-xl bg-[#5C7C5E]/12 px-3 py-1.5 text-xs font-medium text-[#3F5D41] transition hover:bg-[#5C7C5E]/20 disabled:opacity-45"
+              className="inline-flex min-h-9 items-center gap-1 rounded-full bg-surface px-3 text-xs font-semibold text-accent-strong ring-1 ring-accent-line transition-colors hover:bg-accent hover:text-white disabled:opacity-45"
             >
               <Pin className="h-3.5 w-3.5" />
-              锁定为今日食材
+              锁定今日食材
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onCloseModal?.();
+                setActiveTab('foods');
+              }}
+              className="inline-flex min-h-9 items-center gap-1 rounded-full border border-line bg-surface px-3 text-xs font-semibold text-ink hover:border-ink"
+            >
+              <Utensils className="h-3.5 w-3.5 text-accent" />
+              饮食库
             </button>
 
             {smartSelection.missingCategories.map((cat) => (
               <button
                 key={cat}
                 type="button"
-                onClick={() => openMasterCatalog(cat)}
-                className="inline-flex items-center gap-1 rounded-xl bg-[#C98A3E] px-3 py-1.5 text-xs font-medium text-white transition hover:bg-[#B27732]"
+                onClick={() => {
+                  onCloseModal?.();
+                  openMasterCatalog(cat);
+                }}
+                className="inline-flex min-h-9 items-center gap-1 rounded-full bg-carbs px-3 text-xs font-semibold text-white hover:bg-carbs-strong"
               >
-                去总库拉取{FOOD_CATEGORY_LABELS[cat]}
+                拉取{FOOD_CATEGORY_LABELS[cat]}
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
             ))}
@@ -466,35 +521,38 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
 
       {/* 「我的饮食库」为空 或 「仅用已标记」且无标记食材时的引导 */}
       {foods.length === 0 ? (
-        <div className="mt-4 rounded-2xl border border-dashed border-[#D8CEC0] bg-[#F8F5F0]/75 p-5 text-center">
-          <p className="text-sm font-medium text-[#2D2823]">
+        <div className="rounded-2xl border border-dashed border-line-strong bg-subtle p-5 text-center">
+          <p className="text-sm font-semibold text-ink">
             「我的饮食库」中还没有食材
           </p>
-          <p className="mt-1 text-xs text-[#7A7066]">
-            可以从「食物热量总库」直接勾选常见主食、肉蛋、蔬菜一键拉取到你的饮食库
+          <p className="mt-1 text-xs text-muted">
+            可以从「食物热量总库」勾选常见主食、肉蛋、蔬菜一键拉取
           </p>
           <button
             type="button"
-            onClick={() => openMasterCatalog('all')}
-            className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#5C7C5E] px-4 py-2 text-xs font-medium text-white hover:bg-[#4E6B50]"
+            onClick={() => {
+              onCloseModal?.();
+              openMasterCatalog('all');
+            }}
+            className="btn btn-primary btn-sm mt-3"
           >
             打开食物热量总库
             <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </div>
       ) : dietPlanSource === 'marked' && markedFoods.length === 0 ? (
-        <div className="mt-4 rounded-2xl border border-dashed border-[#D8CEC0] bg-[#F8F5F0]/75 p-4">
+        <div className="rounded-2xl border border-dashed border-line-strong bg-subtle p-4">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-xs font-medium text-[#2D2823]">
-              你尚未在「我的饮食库」标记「今日要吃」的食材，可以直接点选下方快捷食材或切换回智能选配：
+            <p className="text-xs font-medium text-ink">
+              尚未标记「今日要吃」的食材，点选下方快捷食材或切回智能选配：
             </p>
             <button
               type="button"
               onClick={() => setDietPlanSource('smart')}
-              className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#5C7C5E] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#4E6B50]"
+              className="btn btn-primary btn-sm shrink-0"
             >
               <Sparkles className="h-3.5 w-3.5" />
-              切回按体重智能选配
+              切回智能选配
             </button>
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
@@ -503,7 +561,7 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
                 key={food.id}
                 type="button"
                 onClick={() => void togglePlannedFood(food.id)}
-                className="inline-flex items-center gap-1 rounded-full border border-[#E8E0D5] bg-white px-3 py-1.5 text-xs font-medium text-[#2D2823] transition hover:border-[#5C7C5E] hover:text-[#5C7C5E]"
+                className="inline-flex min-h-9 items-center gap-1 rounded-full border border-line bg-surface px-3 text-xs font-medium text-ink hover:border-accent hover:text-accent"
               >
                 <Plus className="h-3 w-3" />
                 {food.name}
@@ -511,36 +569,63 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
             ))}
             <button
               type="button"
-              onClick={() => setActiveTab('foods')}
-              className="inline-flex items-center gap-1 rounded-full border border-[#5C7C5E]/40 bg-white px-3.5 py-1.5 text-xs font-medium text-[#5C7C5E] hover:bg-[#F4F8F4]"
+              onClick={() => {
+                onCloseModal?.();
+                setActiveTab('foods');
+              }}
+              className="inline-flex min-h-9 items-center gap-1 rounded-full border border-accent-line bg-surface px-3.5 text-xs font-semibold text-accent hover:bg-accent-soft"
             >
-              打开我的饮食库
+              打开饮食库
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
       ) : (
-        <div className="mt-4 space-y-4">
-          {/* 若智能选配跳过了数值异常的食物，温和提示 */}
+        <div className="space-y-4">
           {dietPlanSource === 'smart' &&
             smartSelection.skippedAbnormal.length > 0 && (
-              <div className="flex items-start gap-2 rounded-2xl border border-[#C98A3E]/30 bg-[#C98A3E]/8 px-3.5 py-2.5 text-xs text-[#7D531E]">
-                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <div className="flex items-start gap-2 rounded-2xl border border-carbs/30 bg-subtle px-3.5 py-2.5 text-xs text-carbs-strong">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
-                  智能选配已自动跳过每 100g 营养素异常的「
+                  已跳过每 100g 营养素异常的「
                   {smartSelection.skippedAbnormal.map((f) => f.name).join('、')}
-                  」，建议在「我的饮食库」核对或从热量总库重新拉取标准值。
+                  」，可在饮食库核对或从总库重新拉取。
                 </span>
               </div>
             )}
 
-          {/* 严格按 ① 主食类 -> ② 肉蛋类 -> ③ 蔬菜类 展示 */}
+          {/* 单项快速记入餐别选择器（显式标注，避免盲记午餐） */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-subtle px-3.5 py-2 text-xs">
+            <span className="font-medium text-muted">
+              点击下方单项「记入」时，将写入{' '}
+              <strong className="text-ink">{formatDisplayDate(logDate)}</strong>{' '}
+              的：
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {(Object.keys(MEAL_LABELS) as MealType[]).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setSingleMeal(m)}
+                  className={`min-h-8 rounded-full px-2.5 text-xs font-semibold transition-colors ${
+                    singleMeal === m
+                      ? 'bg-accent text-white'
+                      : 'border border-line bg-surface text-ink hover:border-ink'
+                  }`}
+                >
+                  {MEAL_LABELS[m]}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* ① 主食类 -> ② 肉蛋类 -> ③ 蔬菜类 */}
           <div className="grid gap-3 lg:grid-cols-3">
             {plan.steps.map((step) => {
               const st = STEP_STYLE[step.priority];
               const statusBadge =
                 step.status === 'met'
-                  ? '已匹配'
+                  ? '已配齐'
                   : step.status === 'missing_food'
                     ? '待补充食材'
                     : step.status === 'under'
@@ -554,36 +639,39 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span
-                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${st.badge}`}
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${st.badge}`}
                     >
                       {step.label}
                     </span>
-                    <span className="text-[11px] font-medium text-[#7A7066]">
+                    <span className="text-xs font-medium text-muted">
                       {statusBadge}
                     </span>
                   </div>
 
-                  <div className="mt-2.5 border-b border-[#E8E0D5]/80 pb-2.5">
-                    <div className="text-sm font-bold text-[#2D2823]">
+                  <div className="mt-2.5 border-b border-line/80 pb-2.5">
+                    <div className="num text-sm font-bold text-ink">
                       {step.plannedText}
                     </div>
-                    <div className="mt-0.5 text-[11px] text-[#7A7066]">
+                    <div className="num mt-0.5 text-xs text-muted">
                       {step.targetText}
                     </div>
                   </div>
 
                   <div className="mt-3 flex-1 space-y-2">
                     {step.allocations.length === 0 ? (
-                      <div className="space-y-2 rounded-xl border border-dashed border-[#D8CEC0] bg-white/60 p-3 text-center">
-                        <p className="text-xs text-[#7A7066]">
-                          当前方案中暂无「{FOOD_CATEGORY_LABELS[step.category]}」食材
+                      <div className="space-y-2 rounded-xl border border-dashed border-line-strong bg-surface/80 p-3 text-center">
+                        <p className="text-xs text-muted">
+                          暂无「{FOOD_CATEGORY_LABELS[step.category]}」食材
                         </p>
                         <button
                           type="button"
-                          onClick={() => openMasterCatalog(step.category)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-[#5C7C5E]/12 px-2.5 py-1 text-[11px] font-medium text-[#3F5D41] hover:bg-[#5C7C5E]/20"
+                          onClick={() => {
+                            onCloseModal?.();
+                            openMasterCatalog(step.category);
+                          }}
+                          className="inline-flex min-h-9 items-center gap-1 rounded-full bg-accent-soft px-3 text-xs font-semibold text-accent-strong hover:bg-accent hover:text-white"
                         >
-                          去热量总库拉取{FOOD_CATEGORY_LABELS[step.category]}
+                          去总库拉取{FOOD_CATEGORY_LABELS[step.category]}
                           <ArrowRight className="h-3 w-3" />
                         </button>
                       </div>
@@ -599,20 +687,20 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
                         return (
                           <div
                             key={item.food.id}
-                            className="rounded-xl bg-white/90 px-3 py-2 ring-1 ring-[#E8E0D5]"
+                            className="rounded-xl bg-surface px-3 py-2.5 ring-1 ring-line"
                           >
                             <div className="flex items-center justify-between gap-2">
                               <div className="min-w-0">
-                                <div className="truncate text-xs font-semibold text-[#2D2823]">
+                                <div className="truncate text-xs font-semibold text-ink">
                                   {item.food.name}
                                 </div>
-                                <div className="mt-0.5 text-[10px] text-[#7A7066]">
+                                <div className="num mt-0.5 text-xs text-muted">
                                   碳 {item.carbsG}g · 蛋 {item.proteinG}g · 脂{' '}
                                   {item.fatG}g
                                 </div>
                               </div>
                               <div className="flex shrink-0 items-center gap-1.5">
-                                <span className={`text-xs font-bold ${st.accent}`}>
+                                <span className={`num text-xs font-bold ${st.accent}`}>
                                   {item.servings !== null
                                     ? `${item.servings}份 (${item.amountG}g)`
                                     : item.food.basisType === 'per_100ml'
@@ -623,19 +711,18 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => void handleLogSingle(item)}
-                                    title={`单独记入${MEAL_LABELS[targetMeal]}`}
-                                    className="rounded-lg bg-[#5C7C5E]/12 px-2 py-1 text-[10px] font-medium text-[#5C7C5E] hover:bg-[#5C7C5E]/20"
+                                    className="min-h-8 rounded-full border border-line bg-subtle px-2.5 text-xs font-semibold text-ink transition-colors hover:border-accent hover:text-accent"
                                   >
-                                    记入
+                                    记入{MEAL_LABELS[singleMeal]}
                                   </button>
                                 )}
                               </div>
                             </div>
 
                             {rawRiceInfo && (
-                              <div className="mt-1.5 rounded-lg border border-[#C98A3E]/25 bg-[#FFFBF5] px-2.5 py-1 text-[11px] text-[#9F6824]">
-                                🍚 蒸米公式 (×{rawRiceInfo.ratio}，仅生米有效)：需加水{' '}
-                                <strong>{rawRiceInfo.waterG}g</strong> · 熟米饭重约{' '}
+                              <div className="mt-1.5 rounded-lg border border-carbs/25 bg-subtle px-2.5 py-1 text-xs text-carbs-strong">
+                                🍚 蒸米 (×{rawRiceInfo.ratio})：加水{' '}
+                                <strong>{rawRiceInfo.waterG}g</strong> · 熟米饭约{' '}
                                 <strong>{rawRiceInfo.cookedRiceG}g</strong>
                               </div>
                             )}
@@ -649,9 +736,8 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
             })}
           </div>
 
-          {/* 提示与异常校验说明 */}
           {plan.notices.length > 0 && (
-            <div className="space-y-1.5 rounded-2xl border border-[#C98A3E]/30 bg-[#C98A3E]/8 px-3.5 py-2.5 text-xs text-[#7D531E]">
+            <div className="space-y-1.5 rounded-2xl border border-carbs/30 bg-subtle px-3.5 py-2.5 text-xs text-carbs-strong">
               {plan.notices.map((notice, idx) => (
                 <div key={idx} className="flex items-start gap-1.5">
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -661,88 +747,189 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
             </div>
           )}
 
-          {/* 合计与一键记入 */}
-          <div className="flex flex-col gap-3 rounded-2xl bg-[#F8F5F0] p-3.5 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#2D2823]">
-              <span className="inline-flex items-center gap-1 font-semibold text-[#5C7C5E]">
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                配餐合计：{plan.totals.caloriesKcal} kcal
+          {/* 方案预计合计 + 预算差额提示（明确未写入记录） */}
+          <div className="space-y-3 rounded-2xl border border-line bg-subtle p-4">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="num flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink">
+                <span className="inline-flex items-center gap-1.5 font-bold text-ink">
+                  <ClipboardList className="h-4 w-4 text-accent" />
+                  方案预计合计：{plan.totals.caloriesKcal} kcal
+                </span>
+                <span>碳水 {plan.totals.carbsG}g</span>
+                <span>蛋白 {plan.totals.proteinG}g</span>
+                <span>脂肪 {plan.totals.fatG}g</span>
+              </div>
+
+              <span
+                className={`num text-xs font-semibold ${
+                  budgetDiffAfterPlan < 0
+                    ? 'text-protein-strong'
+                    : 'text-accent-strong'
+                }`}
+              >
+                {budgetDiffAfterPlan >= 0
+                  ? `记入后预计还可吃 ${budgetDiffAfterPlan} kcal`
+                  : `记入后将超出当日预算 ${Math.abs(budgetDiffAfterPlan)} kcal`}
               </span>
-              <span>碳水 {plan.totals.carbsG}g</span>
-              <span>蛋白 {plan.totals.proteinG}g</span>
-              <span>脂肪 {plan.totals.fatG}g</span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            {budgetDiffAfterPlan < 0 && (
+              <div className="flex items-start gap-2 rounded-xl border border-protein/30 bg-protein-soft px-3 py-2 text-xs font-medium text-protein-strong">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span className="num">
+                  若将本方案全部记入 {formatDisplayDate(logDate)}，全天总热量将达{' '}
+                  {projectedAfterPlan} kcal，超出预算 {Math.abs(budgetDiffAfterPlan)}{' '}
+                  kcal（当前已吃 {Math.round(consumed.caloriesKcal)} kcal）。建议切到「按剩余缺口」重算，或先保存计划再按实际吃下的份量记入。
+                </span>
+              </div>
+            )}
+
+            {/* 主操作：区分「菜谱」「保存计划」与「确认已吃并记入」 */}
+            <div className="flex flex-col gap-2.5 pt-1 sm:flex-row sm:items-center sm:justify-between">
               <button
                 type="button"
                 disabled={generatingRecipes || plan.allocations.length === 0}
                 onClick={() => void handleGenerateRecipes()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#C98A3E]/40 bg-white px-3.5 py-2 text-xs font-semibold text-[#9F6824] transition hover:bg-[#FFFBF5] disabled:opacity-50"
+                className="btn btn-secondary btn-sm"
               >
                 {generatingRecipes ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
-                  <ChefHat className="h-3.5 w-3.5" />
+                  <ChefHat className="h-3.5 w-3.5 text-carbs" />
                 )}
                 {generatingRecipes
-                  ? 'AI 规划三餐做法中...'
+                  ? '正在规划菜谱...'
                   : recipePlan
-                    ? '重新规划三餐菜谱'
-                    : 'AI 规划今日三餐菜谱与做法'}
+                    ? '重新生成三餐菜谱'
+                    : '生成三餐菜谱与做法'}
               </button>
 
-              <select
-                aria-label="选择记入餐次"
-                value={targetMeal}
-                onChange={(e) => setTargetMeal(e.target.value as MealType)}
-                className="rounded-xl border border-[#E8E0D5] bg-white px-2.5 py-2 text-xs font-medium text-[#2D2823] outline-none"
-              >
-                {(Object.keys(MEAL_LABELS) as MealType[]).map((m) => (
-                  <option key={m} value={m}>
-                    记入{MEAL_LABELS[m]}
-                  </option>
-                ))}
-              </select>
-
-              <button
-                type="button"
-                disabled={applying}
-                onClick={() => void handleApplyAll()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#5C7C5E] px-4 py-2 text-xs font-medium text-white transition hover:bg-[#4E6B50] disabled:opacity-60"
-              >
-                <Check className="h-3.5 w-3.5" />
-                {applying ? '记入中...' : '一键全部记入饮食'}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={nonZeroAllocations.length === 0}
+                  onClick={handleSaveAsPlan}
+                  className="btn btn-secondary btn-sm"
+                >
+                  保存为今日计划
+                </button>
+                <button
+                  type="button"
+                  disabled={nonZeroAllocations.length === 0}
+                  onClick={() => setConfirmPanelOpen((v) => !v)}
+                  className="btn btn-primary btn-sm"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  确认已吃并记入
+                </button>
+              </div>
             </div>
+
+            {/* 记入前确认面板：显式展示日期、餐别、总量与预算差额 */}
+            {confirmPanelOpen && (
+              <div className="space-y-3 rounded-2xl border border-accent-line bg-surface p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-sm font-bold text-ink">
+                    确认记入 {formatDisplayDate(logDate)} · 共{' '}
+                    {nonZeroAllocations.length} 项（{plan.totals.caloriesKcal}{' '}
+                    kcal）
+                  </div>
+                  <div
+                    className={`num text-xs font-semibold ${
+                      budgetDiffAfterPlan < 0
+                        ? 'text-protein'
+                        : 'text-accent'
+                    }`}
+                  >
+                    {budgetDiffAfterPlan >= 0
+                      ? `记入后剩余 ${budgetDiffAfterPlan} kcal`
+                      : `将超出预算 ${Math.abs(budgetDiffAfterPlan)} kcal`}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="mb-1.5 text-xs font-medium text-muted">
+                    选择记入餐别（默认分摊到早 / 午 / 晚，避免单餐堆积）
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setBatchMealMode('split')}
+                      className={`min-h-9 rounded-full px-3 text-xs font-semibold transition-colors ${
+                        batchMealMode === 'split'
+                          ? 'bg-accent text-white'
+                          : 'border border-line bg-subtle text-ink'
+                      }`}
+                    >
+                      按早 / 午 / 晚分餐记入
+                    </button>
+                    {(Object.keys(MEAL_LABELS) as MealType[]).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setBatchMealMode(m)}
+                        className={`min-h-9 rounded-full px-3 text-xs font-semibold transition-colors ${
+                          batchMealMode === m
+                            ? 'bg-accent text-white'
+                            : 'border border-line bg-subtle text-ink'
+                        }`}
+                      >
+                        全部记入{MEAL_LABELS[m]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="num text-xs text-muted">
+                  碳水 {plan.totals.carbsG}g · 蛋白质 {plan.totals.proteinG}g ·
+                  脂肪 {plan.totals.fatG}g（记入后可在提示栏一键撤销）
+                </div>
+
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmPanelOpen(false)}
+                    className="btn btn-secondary btn-sm"
+                  >
+                    返回修改
+                  </button>
+                  <button
+                    type="button"
+                    disabled={applying}
+                    onClick={() => void handleConfirmBatchLog()}
+                    className="btn btn-primary btn-sm"
+                  >
+                    {applying ? '记入中...' : '确认记入已吃'}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* AI 今日一日三餐菜名与做法规划区 */}
           {recipePlan && (
-            <div className="space-y-3 rounded-2xl border border-[#E8E0D5] bg-[#FAF7F2] p-4">
-              <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex flex-wrap items-center gap-2">
-                  <ChefHat className="h-4 w-4 text-[#C98A3E]" />
-                  <h3 className="text-sm font-semibold text-[#2D2823]">
-                    今日一日三餐菜谱与做法
-                  </h3>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                      recipePlan.source === 'ai'
-                        ? 'bg-[#5C7C5E]/15 text-[#3F5D41]'
-                        : 'bg-[#C98A3E]/15 text-[#9F6824]'
-                    }`}
-                  >
-                    {recipePlan.source === 'ai'
-                      ? `AI 大模型规划 · ${recipePlan.model || 'qwen'}`
-                      : '内置家常减脂菜谱'}
-                  </span>
-                </div>
+            <div className="space-y-3 rounded-2xl border border-line bg-subtle p-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <ChefHat className="h-4 w-4 text-carbs" />
+                <h3 className="text-sm font-bold text-ink">
+                  今日一日三餐菜谱与做法
+                </h3>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                    recipePlan.source === 'ai'
+                      ? 'bg-accent-soft text-accent-strong'
+                      : 'bg-carbs/15 text-carbs-strong'
+                  }`}
+                >
+                  {recipePlan.source === 'ai'
+                    ? `AI 规划 · ${recipePlan.model || 'qwen'}`
+                    : '内置家常减脂菜谱'}
+                </span>
               </div>
 
-              <p className="text-xs text-[#7A7066]">{recipePlan.summary}</p>
+              <p className="text-xs text-muted">{recipePlan.summary}</p>
               {recipePlan.fallbackReason && (
-                <p className="text-[11px] text-[#9F6824]">
+                <p className="text-xs text-carbs-strong">
                   说明：{recipePlan.fallbackReason}
                 </p>
               )}
@@ -751,14 +938,14 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
                 {recipePlan.meals.map((meal) => (
                   <div
                     key={meal.mealType}
-                    className="flex flex-col rounded-2xl border border-[#E8E0D5] bg-white p-3.5"
+                    className="flex flex-col rounded-2xl border border-line bg-surface p-3.5"
                   >
-                    <div className="border-b border-[#E8E0D5] pb-2">
-                      <div className="text-xs font-bold text-[#2D2823]">
+                    <div className="border-b border-line pb-2">
+                      <div className="text-xs font-bold text-ink">
                         {MEAL_LABELS[meal.mealType]} · {meal.mealName}
                       </div>
                       {meal.riceNote && (
-                        <div className="mt-1 rounded-lg bg-[#FFFBF5] px-2 py-1 text-[11px] text-[#9F6824]">
+                        <div className="mt-1 rounded-lg bg-subtle px-2 py-1 text-xs text-carbs-strong">
                           🍚 {meal.riceNote}
                         </div>
                       )}
@@ -768,29 +955,29 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
                       {meal.dishes.map((dish, idx) => (
                         <div key={idx} className="space-y-1.5">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-semibold text-[#2D2823]">
+                            <span className="text-xs font-semibold text-ink">
                               {dish.name}
                             </span>
-                            <span className="inline-flex shrink-0 items-center gap-0.5 text-[10px] text-[#7A7066]">
+                            <span className="inline-flex shrink-0 items-center gap-0.5 text-xs text-muted">
                               <Clock className="h-3 w-3" />
                               {dish.prepMinutes} 分钟
                             </span>
                           </div>
 
                           {dish.ingredients.length > 0 && (
-                            <div className="text-[11px] text-[#5C7C5E]">
+                            <div className="text-xs font-medium text-accent-strong">
                               用料：{dish.ingredients.join(' · ')}
                             </div>
                           )}
 
-                          <ol className="list-decimal space-y-1 pl-4 text-[11px] leading-relaxed text-[#7A7066]">
+                          <ol className="list-decimal space-y-1 pl-4 text-xs leading-relaxed text-muted">
                             {dish.steps.map((stepText, sIdx) => (
                               <li key={sIdx}>{stepText}</li>
                             ))}
                           </ol>
 
                           {dish.tips && (
-                            <div className="text-[10px] text-[#9F6824]">
+                            <div className="text-xs text-carbs-strong">
                               💡 {dish.tips}
                             </div>
                           )}
@@ -804,6 +991,6 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
           )}
         </div>
       )}
-    </section>
+    </div>
   );
 };
