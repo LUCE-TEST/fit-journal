@@ -890,17 +890,25 @@ export const WorkoutPage: React.FC = () => {
                     </span>
                   </div>
 
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                      liveHrZone.zone === 'optimal'
-                        ? 'bg-[#5C7C5E]/15 text-[#3F5D41]'
-                        : liveHrZone.zone === 'high'
-                          ? 'bg-[#B85D43]/18 text-[#9E3520]'
-                          : 'bg-[#C98A3E]/15 text-[#9F6824]'
-                    }`}
-                  >
-                    {liveHrZone.label}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {bleState.connected && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#EEF4EE] px-2 py-0.5 text-[10px] font-medium text-[#3F5D41]">
+                        <Bluetooth className="h-3 w-3" />
+                        {bleState.deviceName || 'BLE 已直连'}
+                      </span>
+                    )}
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                        liveHrZone.zone === 'optimal'
+                          ? 'bg-[#5C7C5E]/15 text-[#3F5D41]'
+                          : liveHrZone.zone === 'high'
+                            ? 'bg-[#B85D43]/18 text-[#9E3520]'
+                            : 'bg-[#C98A3E]/15 text-[#9F6824]'
+                      }`}
+                    >
+                      {liveHrZone.label}
+                    </span>
+                  </div>
                 </div>
 
                 {sparklinePath && (
@@ -941,14 +949,316 @@ export const WorkoutPage: React.FC = () => {
                 </div>
               </div>
             ) : (
-              <p className="mt-1.5 text-center text-xs text-[#8D5B50]">
-                保持微喘但仍能说出完整短句的匀速节奏，兼顾高效燃脂与心肺安全；上楼全脚掌踩实，下楼可乘电梯减轻膝盖压力。
-              </p>
+              <div className="mt-2 space-y-2.5">
+                <p className="text-center text-xs text-[#8D5B50]">
+                  保持微喘但仍能说出完整短句的匀速节奏，兼顾高效燃脂与心肺安全；上楼全脚掌踩实，下楼可乘电梯减轻膝盖压力。
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
+                  {bleState.supported && bleState.lastDeviceAddress && (
+                    <button
+                      type="button"
+                      disabled={bleState.connecting}
+                      onClick={() =>
+                        void handleConnectBle(
+                          bleState.lastDeviceAddress,
+                          bleState.lastDeviceName
+                        )
+                      }
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#5C7C5E]/35 bg-white px-3.5 py-1.5 text-xs font-medium text-[#3F5D41] shadow-2xs hover:bg-[#EEF4EE] disabled:opacity-60"
+                    >
+                      <Bluetooth className="h-3.5 w-3.5" />
+                      重连 {bleState.lastDeviceName || '上次手表'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={!bleState.supported || bleState.connecting}
+                    onClick={() => void handleToggleBleScan()}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#5C7C5E] px-4 py-1.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-[#4E6B50] disabled:opacity-55"
+                  >
+                    {bleState.scanning || bleState.connecting ? (
+                      <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Bluetooth className="h-3.5 w-3.5" />
+                    )}
+                    {bleState.connecting
+                      ? '连接中...'
+                      : bleState.scanning
+                        ? '停止搜索'
+                        : bleState.supported
+                          ? '蓝牙连接手表心率'
+                          : '蓝牙直连（请用安卓 APK）'}
+                  </button>
+                </div>
+
+                {bleError && (
+                  <div className="rounded-xl border border-[#B85D43]/25 bg-white px-3 py-2 text-center text-[11px] text-[#98422B]">
+                    {bleError}
+                  </div>
+                )}
+
+                {bleDevices.length > 0 && !bleState.connected && (
+                  <div className="space-y-1.5 pt-1 text-left">
+                    {bleDevices.map((dev) => (
+                      <div
+                        key={dev.address}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-[#D4DFD4] bg-white px-3 py-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="truncate font-medium text-[#2D2823]">
+                              {dev.name}
+                            </span>
+                            {dev.hasHrService && (
+                              <span className="rounded-full bg-[#EEF4EE] px-2 py-0.5 text-[10px] font-semibold text-[#3F5D41]">
+                                心率广播
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-0.5 font-mono text-[10px] text-[#655E55]">
+                            {dev.address} · 信号 {dev.rssi} dBm
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={bleState.connecting}
+                          onClick={() => void handleConnectBle(dev.address, dev.name)}
+                          className="shrink-0 rounded-lg bg-[#5C7C5E] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#4E6B50] disabled:opacity-55"
+                        >
+                          连接
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* vivo WATCH GT 2 手表联动卡片（紧跟心率区，方便手机首屏操作） */}
+          <div className="mt-4 w-full rounded-2xl border border-[#E8E0D5] bg-white p-3.5 sm:p-4">
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Watch className="h-4 w-4 shrink-0 text-[#5C7C5E]" />
+                  <span className="text-sm font-semibold text-[#2D2823]">
+                    vivo WATCH GT 2 双向联动
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-medium ${
+                      watchIsConnected
+                        ? 'bg-[#5C7C5E]/15 text-[#3F5D41]'
+                        : 'bg-[#F3EDE4] text-[#655E55]'
+                    }`}
+                  >
+                    <Activity className="h-3 w-3" />
+                    {bleState.connected
+                      ? `BLE 已直连 · ${bleState.deviceName || '心率广播'}`
+                      : nativeWatchStatus?.connected && nativeWatchStatus.sdkLinked
+                        ? '已连接 · 蓝牙原生 RPC'
+                        : watchLink?.connected
+                          ? '已连接 · 实时双向同步中'
+                          : '等待手表连接'}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-[#655E55]">
+                  {bleState.connected
+                    ? '已直连手表心率广播，实时心率超出 110~150 BPM 自动震动提醒并镜像至手表'
+                    : '推荐先在手表开启「心率广播」开关，点击上方或下方按钮即可蓝牙直连（免装手表端 App）'}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setWatchPanelOpen((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-[#E8E0D5] bg-[#F8F5F0] px-3 py-1.5 text-xs font-medium text-[#2D2823] hover:bg-[#F3EDE4]"
+                >
+                  手表配对与设置
+                  {watchPanelOpen ? (
+                    <ChevronUp className="h-3.5 w-3.5 text-[#655E55]" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5 text-[#655E55]" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={watchSyncEnabled}
+                  onClick={() => setWatchSyncEnabled((v) => !v)}
+                  className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                    watchSyncEnabled
+                      ? 'bg-[#5C7C5E] text-white'
+                      : 'border border-[#E8E0D5] bg-[#F8F5F0] text-[#655E55]'
+                  }`}
+                >
+                  {watchSyncEnabled ? '联动开启' : '已关闭'}
+                </button>
+              </div>
+            </div>
+
+            {/* 蓝牙心率广播直连控制栏（免装手表 .rpk） */}
+            <div className="mt-3 rounded-2xl border border-[#5C7C5E]/25 bg-[#F4F8F4] p-3.5 text-xs">
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-2">
+                  <Bluetooth className="h-4 w-4 shrink-0 text-[#5C7C5E]" />
+                  <div>
+                    <div className="font-semibold text-[#2D2823]">
+                      蓝牙心率广播直连（推荐 · 免装手表 App）
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-[#516652]">
+                      {bleState.supported
+                        ? '先在手表打开「心率广播」开关，再点右侧按钮搜索并连接'
+                        : '请在安卓 APK 中使用蓝牙直连；网页端可继续用下方 6 位配对码联动'}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {bleState.connected ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleDisconnectBle()}
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-[#C96852]/35 bg-white px-3 py-1.5 text-xs font-medium text-[#9E4532] hover:bg-[#FDF2EE]"
+                    >
+                      断开连接
+                    </button>
+                  ) : (
+                    <>
+                      {bleState.supported && bleState.lastDeviceAddress && (
+                        <button
+                          type="button"
+                          disabled={bleState.connecting}
+                          onClick={() =>
+                            void handleConnectBle(
+                              bleState.lastDeviceAddress,
+                              bleState.lastDeviceName
+                            )
+                          }
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-[#5C7C5E]/35 bg-white px-3 py-1.5 text-xs font-medium text-[#3F5D41] hover:bg-[#EEF4EE] disabled:opacity-60"
+                        >
+                          重连 {bleState.lastDeviceName || '上次手表'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={!bleState.supported || bleState.connecting}
+                        onClick={() => void handleToggleBleScan()}
+                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#5C7C5E] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#4E6B50] disabled:opacity-55"
+                      >
+                        <RefreshCw
+                          className={`h-3.5 w-3.5 ${bleState.scanning || bleState.connecting ? 'animate-spin' : ''}`}
+                        />
+                        {bleState.connecting
+                          ? '连接中...'
+                          : bleState.scanning
+                            ? '停止搜索'
+                            : '搜索手表心率广播'}
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#D4DFD4] pt-2.5">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-[11px] font-medium text-[#365338]">
+                  <input
+                    type="checkbox"
+                    checked={hrGuardAlwaysOn}
+                    onChange={(e) => {
+                      setHrGuardAlwaysOn(e.target.checked);
+                      hrAlertLastMsRef.current = 0;
+                    }}
+                    className="h-4 w-4 rounded accent-[#5C7C5E]"
+                  />
+                  常开 110~150 震动预警（不点开始计时也会在超范围时震动提醒）
+                </label>
+                <span className="text-[11px] text-[#516652]">
+                  低于 110 单震 · 高于 150 双震
+                </span>
+              </div>
+            </div>
+
+            {watchPanelOpen && (
+              <div className="mt-3.5 space-y-3 border-t border-[#E8E0D5] pt-3.5 text-xs">
+                {/* 6 位配对码区 */}
+                {isSelfHostedAuthed && watchLink ? (
+                  <div className="flex flex-col gap-3 rounded-2xl border border-[#5C7C5E]/25 bg-[#F4F8F4] p-3.5 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <div className="text-[11px] font-medium text-[#516652]">
+                        BlueOS 手表 6 位配对码（在 vivo WATCH GT 2「轻步健身」内输入）
+                      </div>
+                      <div className="mt-1 font-mono text-2xl font-bold tracking-[0.22em] text-[#2D2823]">
+                        {watchLink.pairCode.slice(0, 3)} {watchLink.pairCode.slice(3)}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyPairCode()}
+                        className="inline-flex items-center gap-1 rounded-xl border border-[#D4DFD4] bg-white px-3 py-1.5 text-xs font-medium text-[#2D2823] hover:border-[#5C7C5E]"
+                      >
+                        {copiedPairCode ? (
+                          <Check className="h-3.5 w-3.5 text-[#5C7C5E]" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5 text-[#5C7C5E]" />
+                        )}
+                        {copiedPairCode ? '已复制' : '复制配对码'}
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={regeneratingCode}
+                        onClick={() => void handleRegeneratePairCode()}
+                        className="inline-flex items-center gap-1 rounded-xl border border-[#D4DFD4] bg-white px-3 py-1.5 text-xs font-medium text-[#655E55] hover:text-[#2D2823] disabled:opacity-50"
+                      >
+                        <RefreshCw
+                          className={`h-3.5 w-3.5 ${regeneratingCode ? 'animate-spin' : ''}`}
+                        />
+                        刷新配对码
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-[#C98A3E]/30 bg-[#FFFBF5] px-3 py-2.5 text-[11px] text-[#7D531E]">
+                    提示：请用阿里云端账号登录即可生成专属 6 位手表配对码，手表与手机即可通过实时通道双向同步。
+                  </div>
+                )}
+
+                {/* 双通道架构说明 */}
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <div className="rounded-xl bg-[#F8F5F0] p-3">
+                    <div className="font-semibold text-[#2D2823]">
+                      1. 手表端 · BlueOS 3.0 伴侣 (`watch-blueos/`)
+                    </div>
+                    <p className="mt-1 text-[11px] leading-relaxed text-[#655E55]">
+                      已适配 vivo WATCH GT 2（432×514）。用「蓝河 Studio」导入项目并安装到手表的手表，输入上方 6 位配对码后即可实时接收手机倒计时并通过光学传感器回传心率。
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl bg-[#F8F5F0] p-3">
+                    <div className="font-semibold text-[#2D2823]">
+                      2. 手机端 · vivo 原生 APK (`android/`)
+                    </div>
+                    <p className="mt-1 text-[11px] leading-relaxed text-[#655E55]">
+                      已内置 `VivoWatchPlugin` 原生插件（状态：
+                      {nativeWatchStatus?.available
+                        ? nativeWatchStatus.sdkLinked
+                          ? '蓝牙 RPC 已激活'
+                          : '安卓通知桥接已就绪，放入 device-rpc.aar 即启用蓝牙 RPC'
+                        : '当前为网页端，可用云端通道直接联动'}
+                      ）。
+                    </p>
+                  </div>
+                </div>
+              </div>
             )}
           </div>
 
           {/* 计时结束提醒控制栏（适配 Mac / Windows / 安卓 / 苹果 / 鸿蒙） */}
-          <div className="mt-4 w-full rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0]/85 p-3.5 sm:p-4">
+          <div className="mt-3.5 w-full rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0]/85 p-3.5 sm:p-4">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
@@ -1164,277 +1474,6 @@ export const WorkoutPage: React.FC = () => {
                 <div className="rounded-xl border border-[#5C7C5E]/25 bg-[#F4F8F4] px-3 py-2.5 text-[11px] leading-relaxed text-[#3F5D41]">
                   <strong>{platform.label}适配说明：</strong>
                   {platform.tip}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* vivo WATCH GT 2（BlueOS 3.0）手表双向联动卡片 */}
-          <div className="mt-3.5 w-full rounded-2xl border border-[#E8E0D5] bg-white p-3.5 sm:p-4">
-            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Watch className="h-4 w-4 shrink-0 text-[#5C7C5E]" />
-                  <span className="text-sm font-semibold text-[#2D2823]">
-                    vivo WATCH GT 2 双向联动
-                  </span>
-                  <span
-                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-medium ${
-                      watchIsConnected
-                        ? 'bg-[#5C7C5E]/15 text-[#3F5D41]'
-                        : 'bg-[#F3EDE4] text-[#655E55]'
-                    }`}
-                  >
-                    <Activity className="h-3 w-3" />
-                    {bleState.connected
-                      ? `BLE 已直连 · ${bleState.deviceName || '心率广播'}`
-                      : nativeWatchStatus?.connected && nativeWatchStatus.sdkLinked
-                        ? '已连接 · 蓝牙原生 RPC'
-                        : watchLink?.connected
-                          ? '已连接 · 实时双向同步中'
-                          : '等待手表连接'}
-                  </span>
-                </div>
-                <p className="mt-1 text-xs text-[#655E55]">
-                  {bleState.connected
-                    ? '已直连手表心率广播，实时心率超出 110~150 BPM 自动震动提醒并镜像至手表'
-                    : '推荐先在手表开启「心率广播」开关，点击下方搜索即可蓝牙直连（免装手表端 App）'}
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setWatchPanelOpen((v) => !v)}
-                  className="inline-flex items-center gap-1 rounded-xl border border-[#E8E0D5] bg-[#F8F5F0] px-3 py-1.5 text-xs font-medium text-[#2D2823] hover:bg-[#F3EDE4]"
-                >
-                  手表配对与设置
-                  {watchPanelOpen ? (
-                    <ChevronUp className="h-3.5 w-3.5 text-[#655E55]" />
-                  ) : (
-                    <ChevronDown className="h-3.5 w-3.5 text-[#655E55]" />
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={watchSyncEnabled}
-                  onClick={() => setWatchSyncEnabled((v) => !v)}
-                  className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                    watchSyncEnabled
-                      ? 'bg-[#5C7C5E] text-white'
-                      : 'border border-[#E8E0D5] bg-[#F8F5F0] text-[#655E55]'
-                  }`}
-                >
-                  {watchSyncEnabled ? '联动开启' : '已关闭'}
-                </button>
-              </div>
-            </div>
-
-            {/* 蓝牙心率广播直连控制栏（免装手表 .rpk） */}
-            <div className="mt-3 rounded-2xl border border-[#5C7C5E]/25 bg-[#F4F8F4] p-3.5 text-xs">
-              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-2">
-                  <Bluetooth className="h-4 w-4 shrink-0 text-[#5C7C5E]" />
-                  <div>
-                    <div className="font-semibold text-[#2D2823]">
-                      蓝牙心率广播直连（推荐 · 免装手表 App）
-                    </div>
-                    <div className="mt-0.5 text-[11px] text-[#516652]">
-                      {bleState.supported
-                        ? '先在手表打开「心率广播」开关，再点右侧按钮搜索并连接'
-                        : '请在安卓 APK 中使用蓝牙直连；网页端可继续用下方 6 位配对码联动'}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {bleState.connected ? (
-                    <button
-                      type="button"
-                      onClick={() => void handleDisconnectBle()}
-                      className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-[#C96852]/35 bg-white px-3 py-1.5 text-xs font-medium text-[#9E4532] hover:bg-[#FDF2EE]"
-                    >
-                      断开连接
-                    </button>
-                  ) : (
-                    <>
-                      {bleState.supported && bleState.lastDeviceAddress && (
-                        <button
-                          type="button"
-                          disabled={bleState.connecting}
-                          onClick={() =>
-                            void handleConnectBle(
-                              bleState.lastDeviceAddress,
-                              bleState.lastDeviceName
-                            )
-                          }
-                          className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-[#5C7C5E]/35 bg-white px-3 py-1.5 text-xs font-medium text-[#3F5D41] hover:bg-[#EEF4EE] disabled:opacity-60"
-                        >
-                          重连 {bleState.lastDeviceName || '上次手表'}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        disabled={!bleState.supported || bleState.connecting}
-                        onClick={() => void handleToggleBleScan()}
-                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#5C7C5E] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#4E6B50] disabled:opacity-55"
-                      >
-                        <RefreshCw
-                          className={`h-3.5 w-3.5 ${bleState.scanning || bleState.connecting ? 'animate-spin' : ''}`}
-                        />
-                        {bleState.connecting
-                          ? '连接中...'
-                          : bleState.scanning
-                            ? '停止搜索'
-                            : '搜索手表心率广播'}
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#D4DFD4] pt-2.5">
-                <label className="inline-flex cursor-pointer items-center gap-2 text-[11px] font-medium text-[#365338]">
-                  <input
-                    type="checkbox"
-                    checked={hrGuardAlwaysOn}
-                    onChange={(e) => {
-                      setHrGuardAlwaysOn(e.target.checked);
-                      hrAlertLastMsRef.current = 0;
-                    }}
-                    className="h-4 w-4 rounded accent-[#5C7C5E]"
-                  />
-                  常开 110~150 震动预警（不点开始计时也会在超范围时震动提醒）
-                </label>
-                <span className="text-[11px] text-[#516652]">
-                  低于 110 单震 · 高于 150 双震
-                </span>
-              </div>
-
-              {bleError && (
-                <div className="mt-2 rounded-xl bg-[#FDF2EE] px-3 py-2 text-[11px] text-[#98422B]">
-                  {bleError}
-                </div>
-              )}
-
-              {bleDevices.length > 0 && !bleState.connected && (
-                <div className="mt-2.5 space-y-1.5">
-                  <div className="text-[11px] font-medium text-[#516652]">
-                    发现的附近手表 / 心率设备（点击连接）：
-                  </div>
-                  {bleDevices.map((dev) => (
-                    <div
-                      key={dev.address}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-[#D4DFD4] bg-white px-3 py-2"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="truncate font-medium text-[#2D2823]">
-                            {dev.name}
-                          </span>
-                          {dev.hasHrService && (
-                            <span className="rounded-full bg-[#EEF4EE] px-2 py-0.5 text-[10px] font-semibold text-[#3F5D41]">
-                              心率广播
-                            </span>
-                          )}
-                          {dev.bonded && !dev.hasHrService && (
-                            <span className="rounded-full bg-[#F3EDE4] px-2 py-0.5 text-[10px] text-[#655E55]">
-                              已配对
-                            </span>
-                          )}
-                        </div>
-                        <div className="mt-0.5 font-mono text-[10px] text-[#655E55]">
-                          {dev.address} · 信号 {dev.rssi} dBm
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={bleState.connecting}
-                        onClick={() => void handleConnectBle(dev.address, dev.name)}
-                        className="shrink-0 rounded-lg bg-[#5C7C5E] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#4E6B50] disabled:opacity-55"
-                      >
-                        连接
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {watchPanelOpen && (
-              <div className="mt-3.5 space-y-3 border-t border-[#E8E0D5] pt-3.5 text-xs">
-                {/* 6 位配对码区 */}
-                {isSelfHostedAuthed && watchLink ? (
-                  <div className="flex flex-col gap-3 rounded-2xl border border-[#5C7C5E]/25 bg-[#F4F8F4] p-3.5 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                      <div className="text-[11px] font-medium text-[#516652]">
-                        BlueOS 手表 6 位配对码（在 vivo WATCH GT 2「轻步健身」内输入）
-                      </div>
-                      <div className="mt-1 font-mono text-2xl font-bold tracking-[0.22em] text-[#2D2823]">
-                        {watchLink.pairCode.slice(0, 3)} {watchLink.pairCode.slice(3)}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyPairCode()}
-                        className="inline-flex items-center gap-1 rounded-xl border border-[#D4DFD4] bg-white px-3 py-1.5 text-xs font-medium text-[#2D2823] hover:border-[#5C7C5E]"
-                      >
-                        {copiedPairCode ? (
-                          <Check className="h-3.5 w-3.5 text-[#5C7C5E]" />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5 text-[#5C7C5E]" />
-                        )}
-                        {copiedPairCode ? '已复制' : '复制配对码'}
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={regeneratingCode}
-                        onClick={() => void handleRegeneratePairCode()}
-                        className="inline-flex items-center gap-1 rounded-xl border border-[#D4DFD4] bg-white px-3 py-1.5 text-xs font-medium text-[#655E55] hover:text-[#2D2823] disabled:opacity-50"
-                      >
-                        <RefreshCw
-                          className={`h-3.5 w-3.5 ${regeneratingCode ? 'animate-spin' : ''}`}
-                        />
-                        刷新配对码
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="rounded-xl border border-[#C98A3E]/30 bg-[#FFFBF5] px-3 py-2.5 text-[11px] text-[#7D531E]">
-                    提示：请用阿里云端账号登录即可生成专属 6 位手表配对码，手表与手机即可通过实时通道双向同步。
-                  </div>
-                )}
-
-                {/* 双通道架构说明 */}
-                <div className="grid gap-2.5 sm:grid-cols-2">
-                  <div className="rounded-xl bg-[#F8F5F0] p-3">
-                    <div className="font-semibold text-[#2D2823]">
-                      1. 手表端 · BlueOS 3.0 伴侣 (`watch-blueos/`)
-                    </div>
-                    <p className="mt-1 text-[11px] leading-relaxed text-[#655E55]">
-                      已适配 vivo WATCH GT 2（432×514）。用「蓝河 Studio」导入项目并安装到手表的手表，输入上方 6 位配对码后即可实时接收手机倒计时并通过光学传感器回传心率。
-                    </p>
-                  </div>
-
-                  <div className="rounded-xl bg-[#F8F5F0] p-3">
-                    <div className="font-semibold text-[#2D2823]">
-                      2. 手机端 · vivo 原生 APK (`android/`)
-                    </div>
-                    <p className="mt-1 text-[11px] leading-relaxed text-[#655E55]">
-                      已内置 `VivoWatchPlugin` 原生插件（状态：
-                      {nativeWatchStatus?.available
-                        ? nativeWatchStatus.sdkLinked
-                          ? '蓝牙 RPC 已激活'
-                          : '安卓通知桥接已就绪，放入 device-rpc.aar 即启用蓝牙 RPC'
-                        : '当前为网页端，可用云端通道直接联动'}
-                      ）。
-                    </p>
-                  </div>
                 </div>
               </div>
             )}

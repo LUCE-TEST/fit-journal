@@ -53,13 +53,13 @@ const MIME_TYPES = {
 };
 
 const DEFAULT_APP_VERSION = {
-  versionCode: 6,
-  versionName: '1.2.0',
+  versionCode: 7,
+  versionName: '1.2.1',
   minSupportedCode: 1,
   releasedAt: '2026-12-21',
   changelog: [
-    '重磅新增：安卓 APK 原生 BLE 心率广播直连（0x180D / 0x2A37），免装手表 App 直连 vivo WATCH GT 2',
-    '新增 110~150 BPM 双向震动预警（低于 110 单震 · 高于 150 双震，支持通知镜像回手表及常开锁定）',
+    '将「蓝牙连接手表心率」按钮直接置顶到首屏心率提示卡，打开页面就能一键连接',
+    '支持 vivo WATCH GT 2 BLE 心率广播直连（0x180D / 0x2A37）及 110~150 双向震动预警',
     '优化「记一笔」自动填入剩余可吃重量，并在输入框旁支持一键恢复剩余值',
     '修复安卓 15 / vivo 手机顶部状态栏与页面标题重叠问题',
   ],
