@@ -150,7 +150,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       </aside>
 
       {/* 手机端顶部精简状态栏 */}
-      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-[#E8E0D5] bg-[#F8F5F0]/95 px-4 py-2.5 backdrop-blur-md lg:hidden">
+      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-[#E8E0D5] bg-[#F8F5F0]/95 px-4 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 backdrop-blur-md lg:hidden">
         <div className="flex items-center gap-2.5">
           <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#5C7C5E] text-white">
             <BrandMark className="h-5 w-5" />
@@ -246,7 +246,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         <div
           role="status"
           aria-live="polite"
-          className="pointer-events-none fixed inset-x-0 top-16 z-50 flex justify-center px-4 lg:top-6 lg:pl-60"
+          className="pointer-events-none fixed inset-x-0 top-[calc(4rem+env(safe-area-inset-top))] z-50 flex justify-center px-4 lg:top-6 lg:pl-60"
         >
           <div
             className={`pointer-events-auto flex max-w-md items-center gap-3 rounded-2xl border px-4 py-2.5 text-[13px] font-medium shadow-lg backdrop-blur-md ${

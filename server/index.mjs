@@ -53,11 +53,12 @@ const MIME_TYPES = {
 };
 
 const DEFAULT_APP_VERSION = {
-  versionCode: 2,
-  versionName: '1.1.0',
+  versionCode: 3,
+  versionName: '1.1.1',
   minSupportedCode: 1,
   releasedAt: '2026-12-21',
   changelog: [
+    '修复安卓 15 / vivo 手机顶部状态栏与页面标题重叠问题',
     '新增安卓客户端检查更新与内建 APK 下载安装',
     '新增专属 APK 下载网页（/download）与手机扫码下载',
     '手表端新增 110~150 BPM 双向心率锁定与区分震动提醒',

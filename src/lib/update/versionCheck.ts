@@ -1,5 +1,5 @@
-export const BUNDLED_VERSION_CODE = 2;
-export const BUNDLED_VERSION_NAME = '1.1.0';
+export const BUNDLED_VERSION_CODE = 3;
+export const BUNDLED_VERSION_NAME = '1.1.1';
 export const UPDATE_SNOOZE_MS = 24 * 60 * 60 * 1000;
 const SNOOZE_STORAGE_KEY = 'fitjournal_update_snooze_v1';
 

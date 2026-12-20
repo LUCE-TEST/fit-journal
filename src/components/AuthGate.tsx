@@ -41,7 +41,7 @@ export const AuthGate: React.FC = () => {
   };
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-[#F8F5F0] px-4 py-10 text-[#2D2823]">
+    <div className="flex min-h-screen flex-col items-center justify-center bg-[#F8F5F0] px-4 pt-[max(2.5rem,env(safe-area-inset-top))] pb-[max(2.5rem,env(safe-area-inset-bottom))] text-[#2D2823]">
       <div className="w-full max-w-md space-y-5">
         {/* 统一品牌主标（阶梯与落点） */}
         <div className="text-center">
