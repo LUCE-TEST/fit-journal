@@ -182,28 +182,34 @@ import {
 } from '../../common/protocol';
 
 export default {
-  private: {
-    pairCode: '',
-    connected: false,
-    currentBpm: null,
-    timerState: {
-      status: 'idle',
-      mode: 'countdown',
-      accumulatedMs: 0,
-      startedAt: null,
-      goalSeconds: 1800,
-    },
-    serverClockOffsetMs: 0,
-    displayClock: '30:00',
-    modeLabel: '等待手机开始',
-    syncHint: '手机开始后手表自动同步',
-    hrZoneText: '待测心率',
-    hrColor: '#F4EFE7',
-    hrBorderColor: '#352F29',
-    tickId: null,
-    syncId: null,
-    lastHighBuzzMs: 0,
-    completionBuzzed: false,
+  data() {
+    return {
+      pairCode: '',
+      connected: false,
+      currentBpm: null,
+      timerState: {
+        status: 'idle',
+        mode: 'countdown',
+        accumulatedMs: 0,
+        startedAt: null,
+        goalSeconds: 1800,
+      },
+      serverClockOffsetMs: 0,
+      displayClock: '30:00',
+      modeLabel: '等待手机开始',
+      syncHint: '手机开始后手表自动同步',
+      hrZoneText: '待测心率',
+      hrColor: '#F4EFE7',
+      hrBorderColor: '#352F29',
+      tickId: null,
+      syncId: null,
+      lastHighBuzzMs: 0,
+      completionBuzzed: false,
+    };
+  },
+
+  onInit() {
+    this.updateDialClock();
   },
 
   onShow() {

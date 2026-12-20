@@ -121,43 +121,57 @@ import {
 } from '../../common/protocol';
 
 export default {
-  private: {
-    codeDraft: '',
-    errorMsg: '',
+  data() {
+    return {
+      codeDraft: '',
+      errorMsg: '',
+      submitting: false,
+    };
   },
 
   async onInit() {
     const existing = await loadPairCode();
     if (existing) {
-      this.codeDraft = existing;
+      this.codeDraft = String(existing);
     }
   },
 
   pressDigit(d) {
     this.errorMsg = '';
-    if (this.codeDraft.length < 6) {
-      this.codeDraft = `${this.codeDraft}${d}`;
+    const draft = String(this.codeDraft || '');
+    if (draft.length < 6) {
+      this.codeDraft = `${draft}${d}`;
     }
   },
 
   backspace() {
     this.errorMsg = '';
-    if (this.codeDraft.length > 0) {
-      this.codeDraft = this.codeDraft.slice(0, -1);
+    const draft = String(this.codeDraft || '');
+    if (draft.length > 0) {
+      this.codeDraft = draft.slice(0, -1);
     }
   },
 
   async confirmPair() {
-    if (this.codeDraft.length !== 6) {
+    if (this.submitting) {
+      return;
+    }
+    const draft = String(this.codeDraft || '');
+    if (draft.length !== 6) {
       this.errorMsg = '请输入完整的 6 位数字';
       return;
     }
+    this.submitting = true;
+    this.errorMsg = '正在配对...';
     try {
-      await sendWatchHeartbeat(this.codeDraft, null);
-      await savePairCode(this.codeDraft);
+      await sendWatchHeartbeat(draft, null);
+      await savePairCode(draft);
+      this.errorMsg = '';
       router.back();
     } catch (err) {
       this.errorMsg = err && err.message ? err.message : '配对失败，请核对数字';
+    } finally {
+      this.submitting = false;
     }
   },
 };
