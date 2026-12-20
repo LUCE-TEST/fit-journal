@@ -2,6 +2,11 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Camera, Search } from 'lucide-react';
 import { Modal } from '../../components/Modal';
 import { formatDisplayDate } from '../../lib/date';
+import {
+  computeRemainingAfterMeal,
+  recommendMealPortion,
+  type RemainingBudget,
+} from '../../lib/diet/mealRecommendation';
 import { calculateSteamedRice, isRawRiceFood } from '../../lib/diet/riceFormula';
 import { useApp } from '../../store/AppContext';
 import {
@@ -18,6 +23,7 @@ interface AddMealModalProps {
   initialMealType: MealType;
   initialFood?: FoodItem | null;
   initialSearch?: string;
+  remainingBudget?: RemainingBudget;
 }
 
 export const AddMealModal: React.FC<AddMealModalProps> = ({
@@ -27,6 +33,7 @@ export const AddMealModal: React.FC<AddMealModalProps> = ({
   initialMealType,
   initialFood = null,
   initialSearch = '',
+  remainingBudget,
 }) => {
   const {
     foods,
@@ -45,10 +52,21 @@ export const AddMealModal: React.FC<AddMealModalProps> = ({
     if (open) {
       setMealType(initialMealType);
       setSelectedFood(initialFood);
-      setAmountInput(initialFood?.basisType === 'per_serving' ? '1' : '100');
+      if (initialFood && remainingBudget) {
+        const rec = recommendMealPortion(initialFood, remainingBudget);
+        setAmountInput(
+          rec.recommendedValue > 0
+            ? String(rec.recommendedValue)
+            : initialFood.basisType === 'per_serving'
+              ? '1'
+              : '100'
+        );
+      } else {
+        setAmountInput(initialFood?.basisType === 'per_serving' ? '1' : '100');
+      }
       setSearch(initialSearch);
     }
-  }, [open, initialMealType, initialFood, initialSearch]);
+  }, [open, initialMealType, initialFood, initialSearch, remainingBudget]);
 
   const filteredFoods = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -77,9 +95,30 @@ export const AddMealModal: React.FC<AddMealModalProps> = ({
     };
   }, [ratio, selectedFood]);
 
+  const recommendation = useMemo(() => {
+    if (!selectedFood || !remainingBudget) return null;
+    return recommendMealPortion(selectedFood, remainingBudget);
+  }, [remainingBudget, selectedFood]);
+
+  const remainingAfter = useMemo(() => {
+    if (!remainingBudget) return null;
+    return computeRemainingAfterMeal(remainingBudget, calculated);
+  }, [calculated, remainingBudget]);
+
   const handleSelectFood = (food: FoodItem) => {
     setSelectedFood(food);
-    setAmountInput(food.basisType === 'per_serving' ? '1' : '100');
+    if (remainingBudget) {
+      const rec = recommendMealPortion(food, remainingBudget);
+      setAmountInput(
+        rec.recommendedValue > 0
+          ? String(rec.recommendedValue)
+          : food.basisType === 'per_serving'
+            ? '1'
+            : '100'
+      );
+    } else {
+      setAmountInput(food.basisType === 'per_serving' ? '1' : '100');
+    }
     window.requestAnimationFrame(() => {
       amountInputRef.current?.focus();
       amountInputRef.current?.select();
@@ -127,16 +166,26 @@ export const AddMealModal: React.FC<AddMealModalProps> = ({
     }
   };
 
-  const presets =
-    selectedFood?.basisType === 'per_serving'
-      ? ['0.5', '1', '2']
-      : ['50', '100', '150', '200'];
   const unitLabel =
     selectedFood?.basisType === 'per_serving'
       ? '份'
       : selectedFood?.basisType === 'per_100ml'
         ? 'mL'
         : 'g';
+  const presetOptions = recommendation
+    ? recommendation.presets
+    : selectedFood?.basisType === 'per_serving'
+      ? [
+          { value: '0.5', label: `0.5 ${unitLabel}` },
+          { value: '1', label: `1 ${unitLabel}` },
+          { value: '2', label: `2 ${unitLabel}` },
+        ]
+      : [
+          { value: '50', label: `50 ${unitLabel}` },
+          { value: '100', label: `100 ${unitLabel}` },
+          { value: '150', label: `150 ${unitLabel}` },
+          { value: '200', label: `200 ${unitLabel}` },
+        ];
   const dateLabel = formatDisplayDate(logDate);
 
   return (
@@ -209,40 +258,58 @@ export const AddMealModal: React.FC<AddMealModalProps> = ({
                   </button>
                 </div>
               ) : (
-                filteredFoods.map((food) => (
-                  <button
-                    key={food.id}
-                    type="button"
-                    onClick={() => handleSelectFood(food)}
-                    className="flex min-h-[56px] w-full items-center justify-between gap-3 rounded-xl border border-[#E8E0D5] bg-[#F8F5F0]/70 px-3.5 py-2.5 text-left transition hover:border-[#5C7C5E] hover:bg-white"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="truncate text-sm font-medium text-[#2D2823]">
-                          {food.name}
-                        </span>
-                        {food.source === 'ocr' && (
-                          <span className="rounded-full bg-[#5C7C5E]/14 px-2 py-0.5 text-xs font-medium text-[#3F5D41]">
-                            识图
+                filteredFoods.map((food) => {
+                  const rec = remainingBudget
+                    ? recommendMealPortion(food, remainingBudget)
+                    : null;
+                  return (
+                    <button
+                      key={food.id}
+                      type="button"
+                      onClick={() => handleSelectFood(food)}
+                      className="flex min-h-[56px] w-full items-center justify-between gap-3 rounded-xl border border-[#E8E0D5] bg-[#F8F5F0]/70 px-3.5 py-2.5 text-left transition hover:border-[#5C7C5E] hover:bg-white"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="truncate text-sm font-medium text-[#2D2823]">
+                            {food.name}
                           </span>
-                        )}
+                          {food.source === 'ocr' && (
+                            <span className="rounded-full bg-[#5C7C5E]/14 px-2 py-0.5 text-xs font-medium text-[#3F5D41]">
+                              识图
+                            </span>
+                          )}
+                          {rec && (
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums ${
+                                rec.alreadyMet
+                                  ? 'bg-[#C98A3E]/15 text-[#8F591B]'
+                                  : 'bg-[#EEF4EE] text-[#3F5D41]'
+                              }`}
+                            >
+                              {rec.alreadyMet
+                                ? `${rec.drivingLabel}已达标`
+                                : `还可吃 ${rec.recommendedValue}${rec.unitLabel}`}
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 text-[13px] tabular-nums text-[#655E55]">
+                          {BASIS_LABELS[food.basisType]}
+                          {food.basisType === 'per_serving' && food.servingSizeG
+                            ? `(${food.servingSizeG}g)`
+                            : ''}{' '}
+                          · 碳 {food.carbsG} · 蛋 {food.proteinG} · 脂 {food.fatG}g
+                        </div>
                       </div>
-                      <div className="mt-0.5 text-[13px] tabular-nums text-[#655E55]">
-                        {BASIS_LABELS[food.basisType]}
-                        {food.basisType === 'per_serving' && food.servingSizeG
-                          ? `(${food.servingSizeG}g)`
-                          : ''}{' '}
-                        · 碳 {food.carbsG} · 蛋 {food.proteinG} · 脂 {food.fatG}g
+                      <div className="shrink-0 text-right tabular-nums">
+                        <div className="text-[15px] font-semibold text-[#2D2823]">
+                          {food.caloriesKcal}
+                        </div>
+                        <div className="text-xs text-[#655E55]">kcal</div>
                       </div>
-                    </div>
-                    <div className="shrink-0 text-right tabular-nums">
-                      <div className="text-[15px] font-semibold text-[#2D2823]">
-                        {food.caloriesKcal}
-                      </div>
-                      <div className="text-xs text-[#655E55]">kcal</div>
-                    </div>
-                  </button>
-                ))
+                    </button>
+                  );
+                })
               )}
             </div>
 
@@ -283,6 +350,36 @@ export const AddMealModal: React.FC<AddMealModalProps> = ({
               </button>
             </div>
 
+            {recommendation && (
+              <div
+                className={`rounded-xl border px-3.5 py-2.5 text-[13px] leading-relaxed ${
+                  recommendation.alreadyMet
+                    ? 'border-[#C98A3E]/35 bg-[#FFFBF5] text-[#8F591B]'
+                    : 'border-[#5C7C5E]/25 bg-[#EEF4EE]/75 text-[#365338]'
+                }`}
+              >
+                {recommendation.alreadyMet ? (
+                  <>
+                    <strong>{dateLabel}{recommendation.drivingLabel}已达标</strong>
+                    ，建议少吃或改选其他类别食材。
+                  </>
+                ) : (
+                  <>
+                    按{dateLabel}剩余{recommendation.drivingLabel}{' '}
+                    <strong className="tabular-nums">
+                      {recommendation.remainingDriverAmount}{' '}
+                      {recommendation.remainingDriverUnit}
+                    </strong>
+                    ，还可吃约{' '}
+                    <strong className="tabular-nums">
+                      {recommendation.recommendedValue} {recommendation.unitLabel}
+                    </strong>
+                    {recommendation.isCappedVegetable ? '（蔬菜建议份量）' : ''}
+                  </>
+                )}
+              </div>
+            )}
+
             {/* 份量输入独占一行，4 个预设等宽排在下一行（彻底消除 320–430px 截断） */}
             <div className="space-y-2.5">
               <label
@@ -316,24 +413,28 @@ export const AddMealModal: React.FC<AddMealModalProps> = ({
 
               <div
                 className={`grid gap-2 ${
-                  presets.length === 3 ? 'grid-cols-3' : 'grid-cols-4'
+                  presetOptions.length === 3
+                    ? 'grid-cols-3'
+                    : presetOptions.length === 2
+                      ? 'grid-cols-2'
+                      : 'grid-cols-4'
                 }`}
               >
-                {presets.map((preset) => {
-                  const isActive = Number(amountInput) === Number(preset);
+                {presetOptions.map((preset) => {
+                  const isActive = Number(amountInput) === Number(preset.value);
                   return (
                     <button
-                      key={preset}
+                      key={preset.value}
                       type="button"
                       aria-pressed={isActive}
-                      onClick={() => setAmountInput(preset)}
-                      className={`min-h-[44px] rounded-xl border text-sm tabular-nums transition ${
+                      onClick={() => setAmountInput(preset.value)}
+                      className={`min-h-[44px] rounded-xl border px-1.5 text-xs tabular-nums transition ${
                         isActive
                           ? 'border-[#5C7C5E] bg-[#EEF4EE] font-semibold text-[#3F5D41]'
                           : 'border-[#E8E0D5] bg-white font-medium text-[#2D2823] hover:bg-[#F3EDE4]'
                       }`}
                     >
-                      {preset} {unitLabel}
+                      {preset.label}
                     </button>
                   );
                 })}
@@ -346,24 +447,76 @@ export const AddMealModal: React.FC<AddMealModalProps> = ({
                 <div className="mt-0.5 text-sm font-semibold text-[#2D2823]">
                   {calculated.caloriesKcal}
                 </div>
+                {remainingAfter && (
+                  <div
+                    className={`mt-0.5 text-[11px] font-medium ${
+                      remainingAfter.caloriesKcal >= 0
+                        ? 'text-[#3F5D41]'
+                        : 'text-[#98422B]'
+                    }`}
+                  >
+                    {remainingAfter.caloriesKcal >= 0
+                      ? `剩 ${remainingAfter.caloriesKcal}`
+                      : `超 ${Math.abs(remainingAfter.caloriesKcal)}`}
+                  </div>
+                )}
               </div>
               <div>
                 <div className="text-xs text-[#9F6824]">碳水</div>
                 <div className="mt-0.5 text-sm font-semibold text-[#2D2823]">
                   {calculated.carbsG} g
                 </div>
+                {remainingAfter && (
+                  <div
+                    className={`mt-0.5 text-[11px] font-medium ${
+                      remainingAfter.carbsG >= 0
+                        ? 'text-[#3F5D41]'
+                        : 'text-[#98422B]'
+                    }`}
+                  >
+                    {remainingAfter.carbsG >= 0
+                      ? `剩 ${remainingAfter.carbsG}g`
+                      : `超 ${Math.abs(remainingAfter.carbsG)}g`}
+                  </div>
+                )}
               </div>
               <div>
                 <div className="text-xs text-[#98422B]">蛋白质</div>
                 <div className="mt-0.5 text-sm font-semibold text-[#2D2823]">
                   {calculated.proteinG} g
                 </div>
+                {remainingAfter && (
+                  <div
+                    className={`mt-0.5 text-[11px] font-medium ${
+                      remainingAfter.proteinG >= 0
+                        ? 'text-[#3F5D41]'
+                        : 'text-[#98422B]'
+                    }`}
+                  >
+                    {remainingAfter.proteinG >= 0
+                      ? `剩 ${remainingAfter.proteinG}g`
+                      : `超 ${Math.abs(remainingAfter.proteinG)}g`}
+                  </div>
+                )}
               </div>
               <div>
                 <div className="text-xs text-[#655E55]">脂肪</div>
                 <div className="mt-0.5 text-sm font-semibold text-[#2D2823]">
                   {calculated.fatG} g
                 </div>
+                {remainingAfter && (
+                  <div
+                    className={`mt-0.5 text-[11px] font-medium ${
+                      remainingAfter.fatG >= 0
+                        ? 'text-[#3F5D41]'
+                        : 'text-[#98422B]'
+                    }`}
+                  >
+                    {remainingAfter.fatG >= 0
+                      ? `剩 ${remainingAfter.fatG}g`
+                      : `超 ${Math.abs(remainingAfter.fatG)}g`}
+                  </div>
+                )}
               </div>
             </div>
 

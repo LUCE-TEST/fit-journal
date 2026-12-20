@@ -232,7 +232,17 @@ export const DietPage: React.FC = () => {
     },
   ];
 
-  const remainingKcal = Math.round(targets.caloriesKcal - consumed.caloriesKcal);
+  const remainingBudget = useMemo(
+    () => ({
+      caloriesKcal: Math.round(targets.caloriesKcal - consumed.caloriesKcal),
+      carbsG: Math.round((targets.carbsG - consumed.carbsG) * 10) / 10,
+      proteinG: Math.round((targets.proteinG - consumed.proteinG) * 10) / 10,
+      fatG: Math.round((targets.fatG - consumed.fatG) * 10) / 10,
+    }),
+    [consumed, targets]
+  );
+
+  const remainingKcal = remainingBudget.caloriesKcal;
   const caloriePct =
     targets.caloriesKcal > 0
       ? Math.min(100, Math.round((consumed.caloriesKcal / targets.caloriesKcal) * 100))
@@ -744,6 +754,7 @@ export const DietPage: React.FC = () => {
         initialMealType={mealModalType}
         initialFood={mealModalFood}
         initialSearch={mealModalSearch}
+        remainingBudget={remainingBudget}
       />
     </div>
   );
