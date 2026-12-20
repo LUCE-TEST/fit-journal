@@ -123,3 +123,27 @@ export function computeWaterPeriodStats(
     totalCount,
   };
 }
+
+/**
+ * 计算下一次快捷喝水的推荐水量：
+ * - 若今日剩余量大于 0 且小于/接近单杯均量（或已是最后 1 杯），直接推荐剩余实际量，避免「8/8 次却仍差 20 mL」
+ */
+export function getNextCupMl(
+  goalMl: number,
+  cupCount: number,
+  todayTotalMl: number,
+  todayCount: number
+): { nextMl: number; isFinalRemainder: boolean; avgCupMl: number } {
+  const safeGoal = Math.max(200, Math.round(goalMl || DEFAULT_WATER_GOAL_ML));
+  const safeCount = Math.max(1, Math.min(24, Math.round(cupCount || DEFAULT_WATER_COUNT)));
+  const avgCupMl = Math.max(50, Math.round(safeGoal / safeCount / 10) * 10);
+  const remaining = Math.max(0, safeGoal - Math.round(todayTotalMl));
+  if (remaining === 0) {
+    return { nextMl: avgCupMl, isFinalRemainder: false, avgCupMl };
+  }
+  const isLastCupSlot = todayCount >= safeCount - 1;
+  if (remaining < avgCupMl || (isLastCupSlot && remaining <= avgCupMl * 1.6)) {
+    return { nextMl: remaining, isFinalRemainder: true, avgCupMl };
+  }
+  return { nextMl: avgCupMl, isFinalRemainder: false, avgCupMl };
+}

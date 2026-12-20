@@ -21,6 +21,7 @@ interface FoodFormModalProps {
     input: Omit<FoodItem, 'id' | 'createdAt'>,
     editId?: string
   ) => Promise<void>;
+  onSaved?: (food: FoodItem) => void;
 }
 
 export const FoodFormModal: React.FC<FoodFormModalProps> = ({
@@ -31,6 +32,7 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
   subtitleOverride,
   submitLabelOverride,
   onSaveOverride,
+  onSaved,
 }) => {
   const { saveFood, showToast } = useApp();
 
@@ -134,10 +136,12 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
 
       if (onSaveOverride) {
         await onSaveOverride(payload, editingFood?.id);
+        onClose();
       } else {
-        await saveFood(payload, editingFood?.id);
+        const saved = await saveFood(payload, editingFood?.id);
+        onClose();
+        if (onSaved) onSaved(saved);
       }
-      onClose();
     } finally {
       setSaving(false);
     }
@@ -156,7 +160,7 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#7A7066]">
+            <label className="mb-1 block text-xs font-medium text-[#655E55]">
               食物名称 *
             </label>
             <input
@@ -169,7 +173,7 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#7A7066]">
+            <label className="mb-1 block text-xs font-medium text-[#655E55]">
               品牌 / 备注（可选）
             </label>
             <input
@@ -184,7 +188,7 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
 
         {/* 食物分类：主食类 / 肉蛋类 / 蔬菜类 */}
         <div>
-          <label className="mb-1.5 block text-xs font-medium text-[#7A7066]">
+          <label className="mb-1.5 block text-xs font-medium text-[#655E55]">
             食物分类（决定智能配餐顺序）
           </label>
           <div className="grid grid-cols-3 gap-2 rounded-2xl bg-[#F3EDE4] p-1">
@@ -199,7 +203,7 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
                 className={`rounded-xl py-2 text-xs font-medium transition ${
                   category === cat
                     ? 'bg-white text-[#2D2823] shadow-2xs'
-                    : 'text-[#7A7066]'
+                    : 'text-[#655E55]'
                 }`}
               >
                 {FOOD_CATEGORY_LABELS[cat]}
@@ -210,7 +214,7 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
 
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#7A7066]">
+            <label className="mb-1 block text-xs font-medium text-[#655E55]">
               计量基准
             </label>
             <select
@@ -225,7 +229,7 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
           </div>
           {basisType === 'per_serving' && (
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#7A7066]">
+              <label className="mb-1 block text-xs font-medium text-[#655E55]">
                 每份重量 (g)
               </label>
               <input
@@ -298,7 +302,7 @@ export const FoodFormModal: React.FC<FoodFormModalProps> = ({
 
         <div>
           <div className="mb-1 flex items-center justify-between">
-            <label className="text-xs font-medium text-[#7A7066]">
+            <label className="text-xs font-medium text-[#655E55]">
               热量 (kcal / 千卡)
             </label>
             <button

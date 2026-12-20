@@ -7,7 +7,7 @@ import React, {
   useState,
 } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { todayString } from '../lib/date';
+import { formatDisplayDate, todayString } from '../lib/date';
 import { calculateMacroTargets } from '../lib/formula/evaluator';
 import {
   LocalRepository,
@@ -34,16 +34,18 @@ import {
   MASTER_FOOD_CATALOG,
   type MasterFoodEntry,
 } from '../data/masterFoodCatalog';
-import type {
-  DietFormula,
-  ExportBackupData,
-  FoodCategory,
-  FoodItem,
-  MacroTargets,
-  MealLog,
-  UserProfile,
-  WaterLog,
-  WorkoutLog,
+import {
+  MEAL_LABELS,
+  type DietFormula,
+  type ExportBackupData,
+  type FoodCategory,
+  type FoodItem,
+  type MacroTargets,
+  type MealLog,
+  type MealType,
+  type UserProfile,
+  type WaterLog,
+  type WorkoutLog,
 } from '../types/domain';
 
 export type ActiveTab = 'diet' | 'foods' | 'water' | 'workout' | 'analytics';
@@ -53,10 +55,30 @@ export type DietPlanSourceMode = 'smart' | 'marked';
 export type BackendProvider = 'selfhosted' | 'supabase' | 'local';
 export type AuthUser = User | SelfHostedUser;
 
+interface ToastAction {
+  label: string;
+  onClick: () => void | Promise<void>;
+}
+
 interface ToastMessage {
   id: number;
   text: string;
   tone: 'success' | 'error' | 'info';
+  action?: ToastAction;
+}
+
+export interface MealDraftContext {
+  logDate: string;
+  mealType: MealType;
+  searchQuery: string;
+  openOcr?: boolean;
+}
+
+export interface ResumeMealDraft {
+  logDate: string;
+  mealType: MealType;
+  searchQuery: string;
+  selectedFood?: FoodItem | null;
 }
 
 interface AppContextValue extends AppDataSnapshot {
@@ -72,6 +94,16 @@ interface AppContextValue extends AppDataSnapshot {
   user: AuthUser | null;
   activeTab: ActiveTab;
   setActiveTab: (tab: ActiveTab) => void;
+  dietDate: string;
+  setDietDate: (date: string) => void;
+  dietPlannerOpen: boolean;
+  setDietPlannerOpen: (open: boolean) => void;
+  pendingMealDraft: MealDraftContext | null;
+  resumeMealDraft: ResumeMealDraft | null;
+  startAddFoodFromMealDraft: (draft: MealDraftContext) => void;
+  finishFoodForMealDraft: (food?: FoodItem | null) => void;
+  clearResumeMealDraft: () => void;
+  cancelMealDraft: () => void;
   foodsView: FoodsViewMode;
   setFoodsView: (view: FoodsViewMode) => void;
   foodsCatalogCategory: 'all' | FoodCategory;
@@ -83,7 +115,8 @@ interface AppContextValue extends AppDataSnapshot {
   activeFormula: DietFormula | null;
   todayMacroTargets: MacroTargets;
   toast: ToastMessage | null;
-  showToast: (text: string, tone?: ToastMessage['tone']) => void;
+  showToast: (text: string, tone?: ToastMessage['tone'], action?: ToastAction) => void;
+  dismissToast: () => void;
   refreshData: (silent?: boolean) => Promise<void>;
   syncNow: () => Promise<void>;
   enterLocalGuestMode: () => void;
@@ -117,8 +150,15 @@ interface AppContextValue extends AppDataSnapshot {
   togglePlannedFood: (foodId: string) => Promise<void>;
   setPlannedFoods: (foodIds: string[]) => Promise<void>;
   clearPlannedFoods: () => Promise<void>;
-  addMealLog: (input: Omit<MealLog, 'id' | 'createdAt'>) => Promise<MealLog>;
+  addMealLog: (
+    input: Omit<MealLog, 'id' | 'createdAt'>,
+    options?: { silent?: boolean }
+  ) => Promise<MealLog>;
+  addMealLogBatch: (
+    inputs: Array<Omit<MealLog, 'id' | 'createdAt'>>
+  ) => Promise<MealLog[]>;
   deleteMealLog: (id: string) => Promise<void>;
+  deleteMealLogBatch: (ids: string[]) => Promise<void>;
   addWorkoutLog: (
     input: Omit<WorkoutLog, 'id' | 'createdAt'>
   ) => Promise<WorkoutLog>;
@@ -169,6 +209,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   });
   const [activeTab, setActiveTab] = useState<ActiveTab>('diet');
+  const [dietDate, setDietDate] = useState<string>(() => todayString());
+  const [dietPlannerOpen, setDietPlannerOpen] = useState(false);
+  const [pendingMealDraft, setPendingMealDraft] =
+    useState<MealDraftContext | null>(null);
+  const [resumeMealDraft, setResumeMealDraft] =
+    useState<ResumeMealDraft | null>(null);
   const [foodsView, setFoodsView] = useState<FoodsViewMode>('mine');
   const [foodsCatalogCategory, setFoodsCatalogCategory] = useState<
     'all' | FoodCategory
@@ -190,7 +236,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     if (source) {
       setDietPlanSource(source);
     }
+    setDietPlannerOpen(true);
     setActiveTab('diet');
+  }, []);
+
+  const startAddFoodFromMealDraft = useCallback((draft: MealDraftContext) => {
+    setPendingMealDraft(draft);
+    setFoodsView('mine');
+    setActiveTab('foods');
+  }, []);
+
+  const finishFoodForMealDraft = useCallback(
+    (food: FoodItem | null = null) => {
+      if (!pendingMealDraft) return;
+      setDietDate(pendingMealDraft.logDate);
+      setResumeMealDraft({
+        logDate: pendingMealDraft.logDate,
+        mealType: pendingMealDraft.mealType,
+        searchQuery: pendingMealDraft.searchQuery,
+        selectedFood: food,
+      });
+      setPendingMealDraft(null);
+      setActiveTab('diet');
+    },
+    [pendingMealDraft]
+  );
+
+  const clearResumeMealDraft = useCallback(() => {
+    setResumeMealDraft(null);
+  }, []);
+
+  const cancelMealDraft = useCallback(() => {
+    setPendingMealDraft(null);
   }, []);
 
   const [snapshot, setSnapshot] = useState<AppDataSnapshot>(() => ({
@@ -205,15 +282,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   }));
 
   const showToast = useCallback(
-    (text: string, tone: ToastMessage['tone'] = 'success') => {
-      const id = Date.now();
-      setToast({ id, text, tone });
+    (
+      text: string,
+      tone: ToastMessage['tone'] = 'success',
+      action?: ToastAction
+    ) => {
+      const id = Date.now() + Math.floor(Math.random() * 1000);
+      setToast({ id, text, tone, action });
+      const durationMs = action ? 5500 : 3200;
       window.setTimeout(() => {
         setToast((cur) => (cur?.id === id ? null : cur));
-      }, 3200);
+      }, durationMs);
     },
     []
   );
+
+  const dismissToast = useCallback(() => {
+    setToast(null);
+  }, []);
 
   // 探测后端类型（优先同域自建阿里云后端，其次 Supabase，最后本机模式）
   useEffect(() => {
@@ -641,28 +727,126 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   }, [setPlannedFoods, showToast]);
 
   const addMealLog = useCallback(
-    async (input: Omit<MealLog, 'id' | 'createdAt'>): Promise<MealLog> => {
+    async (
+      input: Omit<MealLog, 'id' | 'createdAt'>,
+      options?: { silent?: boolean }
+    ): Promise<MealLog> => {
       const created = await repo.createMealLog(input);
       setSnapshot((prev) => ({
         ...prev,
         mealLogs: [created, ...prev.mealLogs],
       }));
-      showToast(`已记录：${created.foodNameSnapshot}`);
+      if (!options?.silent) {
+        showToast(
+          `已记入 ${formatDisplayDate(created.logDate)} · ${MEAL_LABELS[created.mealType]}：${created.foodNameSnapshot}`,
+          'success',
+          {
+            label: '撤销',
+            onClick: async () => {
+              await repo.deleteMealLog(created.id);
+              setSnapshot((prev) => ({
+                ...prev,
+                mealLogs: prev.mealLogs.filter((m) => m.id !== created.id),
+              }));
+              showToast('已撤销刚才的记餐', 'info');
+            },
+          }
+        );
+      }
       return created;
     },
     [repo, showToast]
   );
 
+  const deleteMealLogBatch = useCallback(
+    async (ids: string[]) => {
+      if (ids.length === 0) return;
+      const idSet = new Set(ids);
+      for (const id of ids) {
+        await repo.deleteMealLog(id);
+      }
+      setSnapshot((prev) => ({
+        ...prev,
+        mealLogs: prev.mealLogs.filter((m) => !idSet.has(m.id)),
+      }));
+      showToast(`已整批撤销 ${ids.length} 项记录`, 'info');
+    },
+    [repo, showToast]
+  );
+
+  const addMealLogBatch = useCallback(
+    async (
+      inputs: Array<Omit<MealLog, 'id' | 'createdAt'>>
+    ): Promise<MealLog[]> => {
+      const created: MealLog[] = [];
+      for (const input of inputs) {
+        const row = await repo.createMealLog(input);
+        created.push(row);
+      }
+      if (created.length > 0) {
+        setSnapshot((prev) => ({
+          ...prev,
+          mealLogs: [...created.slice().reverse(), ...prev.mealLogs],
+        }));
+        const first = created[0];
+        const totalKcal = Math.round(
+          created.reduce((sum, r) => sum + r.caloriesKcal, 0)
+        );
+        const createdIds = created.map((r) => r.id);
+        showToast(
+          `已记入 ${formatDisplayDate(first.logDate)} · ${MEAL_LABELS[first.mealType]}（${created.length} 项，${totalKcal} kcal）`,
+          'success',
+          {
+            label: '整批撤销',
+            onClick: () => deleteMealLogBatch(createdIds),
+          }
+        );
+      }
+      return created;
+    },
+    [deleteMealLogBatch, repo, showToast]
+  );
+
   const deleteMealLog = useCallback(
     async (id: string) => {
+      const target = snapshot.mealLogs.find((m) => m.id === id) ?? null;
       await repo.deleteMealLog(id);
       setSnapshot((prev) => ({
         ...prev,
         mealLogs: prev.mealLogs.filter((m) => m.id !== id),
       }));
-      showToast('已删除饮食记录', 'info');
+      if (target) {
+        showToast(
+          `已删除 ${formatDisplayDate(target.logDate)} · ${MEAL_LABELS[target.mealType]}：${target.foodNameSnapshot}`,
+          'info',
+          {
+            label: '撤销',
+            onClick: async () => {
+              const restored = await repo.createMealLog({
+                logDate: target.logDate,
+                mealType: target.mealType,
+                foodId: target.foodId,
+                foodNameSnapshot: target.foodNameSnapshot,
+                amountG: target.amountG,
+                servings: target.servings,
+                caloriesKcal: target.caloriesKcal,
+                carbsG: target.carbsG,
+                proteinG: target.proteinG,
+                fatG: target.fatG,
+              });
+              setSnapshot((prev) => ({
+                ...prev,
+                mealLogs: [restored, ...prev.mealLogs],
+              }));
+              showToast(`已恢复：${restored.foodNameSnapshot}`);
+            },
+          }
+        );
+      } else {
+        showToast('已删除饮食记录', 'info');
+      }
     },
-    [repo, showToast]
+    [repo, showToast, snapshot.mealLogs]
   );
 
   const addWorkoutLog = useCallback(
@@ -827,6 +1011,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     user,
     activeTab,
     setActiveTab,
+    dietDate,
+    setDietDate,
+    dietPlannerOpen,
+    setDietPlannerOpen,
+    pendingMealDraft,
+    resumeMealDraft,
+    startAddFoodFromMealDraft,
+    finishFoodForMealDraft,
+    clearResumeMealDraft,
+    cancelMealDraft,
     foodsView,
     setFoodsView,
     foodsCatalogCategory,
@@ -839,6 +1033,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     todayMacroTargets,
     toast,
     showToast,
+    dismissToast,
     refreshData,
     syncNow,
     enterLocalGuestMode,
@@ -862,7 +1057,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     setPlannedFoods,
     clearPlannedFoods,
     addMealLog,
+    addMealLogBatch,
     deleteMealLog,
+    deleteMealLogBatch,
     addWorkoutLog,
     deleteWorkoutLog,
     exportBackupJson,

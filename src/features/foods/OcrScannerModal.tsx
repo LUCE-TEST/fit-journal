@@ -31,11 +31,13 @@ import {
   FOOD_CATEGORY_LABELS,
   type FoodBasisType,
   type FoodCategory,
+  type FoodItem,
 } from '../../types/domain';
 
 interface OcrScannerModalProps {
   open: boolean;
   onClose: () => void;
+  onSaved?: (food: FoodItem) => void;
 }
 
 const PROVIDER_PRESETS: Record<
@@ -65,6 +67,7 @@ const PROVIDER_PRESETS: Record<
 export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
   open,
   onClose,
+  onSaved,
 }) => {
   const { backendProvider, saveFood, showToast } = useApp();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -354,7 +357,7 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
           ? Math.max(0, Number(caloriesKcal) || 0)
           : Math.round(c * 4 + p * 4 + f * 9);
 
-      await saveFood({
+      const saved = await saveFood({
         name: name.trim(),
         brand: brand.trim(),
         category,
@@ -371,6 +374,7 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
         rawOcrText,
       });
       onClose();
+      if (onSaved) onSaved(saved);
     } finally {
       setSaving(false);
     }
@@ -395,7 +399,7 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
                 className={`flex-1 rounded-xl py-2 text-xs font-medium transition ${
                   engineMode === 'ai'
                     ? 'bg-white text-[#2D2823] shadow-2xs'
-                    : 'text-[#7A7066]'
+                    : 'text-[#655E55]'
                 }`}
               >
                 AI 视觉识图（推荐 · 精准）
@@ -406,7 +410,7 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
                 className={`flex-1 rounded-xl py-2 text-xs font-medium transition ${
                   engineMode === 'offline'
                     ? 'bg-white text-[#2D2823] shadow-2xs'
-                    : 'text-[#7A7066]'
+                    : 'text-[#655E55]'
                 }`}
               >
                 本地离线 OCR（免费兜底）
@@ -458,7 +462,7 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
                             className={`rounded-xl px-2.5 py-1 text-[11px] font-medium transition ${
                               cfgProvider === pid
                                 ? 'bg-[#5C7C5E] text-white'
-                                : 'border border-[#E8E0D5] bg-white text-[#7A7066]'
+                                : 'border border-[#E8E0D5] bg-white text-[#655E55]'
                             }`}
                           >
                             {PROVIDER_PRESETS[pid].label}
@@ -467,13 +471,13 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
                       )}
                     </div>
 
-                    <p className="text-[11px] leading-relaxed text-[#7A7066]">
+                    <p className="text-[11px] leading-relaxed text-[#655E55]">
                       {PROVIDER_PRESETS[cfgProvider].hint}
                     </p>
 
                     <div className="grid gap-2 sm:grid-cols-2">
                       <div>
-                        <label className="mb-1 block text-[11px] text-[#7A7066]">
+                        <label className="mb-1 block text-[11px] text-[#655E55]">
                           接口地址 (Base URL)
                         </label>
                         <input
@@ -486,7 +490,7 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
                         />
                       </div>
                       <div>
-                        <label className="mb-1 block text-[11px] text-[#7A7066]">
+                        <label className="mb-1 block text-[11px] text-[#655E55]">
                           视觉模型名称
                         </label>
                         <input
@@ -540,7 +544,7 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
             <p className="mt-3 text-sm font-semibold text-[#2D2823]">
               点击拍照或上传包装袋「营养成分表」照片
             </p>
-            <p className="mt-1 text-xs text-[#7A7066]">
+            <p className="mt-1 text-xs text-[#655E55]">
               支持整张包装贴纸或营养表特写；Mac 端也可直接 Cmd+V 粘贴截图
             </p>
             <span className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#5C7C5E] px-4 py-2 text-xs font-medium text-white">
@@ -578,7 +582,7 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="text-xs font-medium text-[#7A7066] hover:text-[#2D2823]"
+                className="text-xs font-medium text-[#655E55] hover:text-[#2D2823]"
               >
                 重选照片
               </button>
@@ -654,7 +658,7 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
         <form onSubmit={handleSave} className="space-y-3.5 border-t border-[#E8E0D5] pt-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#7A7066]">
+              <label className="mb-1 block text-xs font-medium text-[#655E55]">
                 食品名称 *
               </label>
               <input
@@ -667,7 +671,7 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#7A7066]">
+              <label className="mb-1 block text-xs font-medium text-[#655E55]">
                 品牌（可选）
               </label>
               <input
@@ -682,7 +686,7 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#7A7066]">
+              <label className="mb-1 block text-xs font-medium text-[#655E55]">
                 食物分类
               </label>
               <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[#F3EDE4] p-1">
@@ -695,7 +699,7 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
                       className={`rounded-lg py-1.5 text-xs font-medium transition ${
                         category === cat
                           ? 'bg-white text-[#2D2823] shadow-2xs'
-                          : 'text-[#7A7066]'
+                          : 'text-[#655E55]'
                       }`}
                     >
                       {FOOD_CATEGORY_LABELS[cat]}
@@ -705,7 +709,7 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
               </div>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#7A7066]">
+              <label className="mb-1 block text-xs font-medium text-[#655E55]">
                 识别基准
               </label>
               <select
@@ -720,7 +724,7 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
             </div>
             {basisType === 'per_serving' && (
               <div>
-                <label className="mb-1 block text-xs font-medium text-[#7A7066]">
+                <label className="mb-1 block text-xs font-medium text-[#655E55]">
                   每份重量 (g)
                 </label>
                 <input
@@ -791,7 +795,7 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
                 className="mt-1 w-full rounded-lg border border-[#E8E0D5] bg-white px-2 py-1.5 text-sm font-semibold outline-none"
               />
               {energyKjHint !== null && (
-                <div className="mt-0.5 text-[10px] text-[#7A7066]">
+                <div className="mt-0.5 text-[10px] text-[#655E55]">
                   原表 {energyKjHint} kJ
                 </div>
               )}
@@ -803,7 +807,7 @@ export const OcrScannerModal: React.FC<OcrScannerModalProps> = ({
               <button
                 type="button"
                 onClick={() => setShowRawText((s) => !s)}
-                className="flex w-full items-center justify-between px-3.5 py-2 text-xs font-medium text-[#7A7066]"
+                className="flex w-full items-center justify-between px-3.5 py-2 text-xs font-medium text-[#655E55]"
               >
                 <span>查看原始识别返回内容</span>
                 {showRawText ? (

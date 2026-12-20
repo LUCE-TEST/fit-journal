@@ -31,6 +31,7 @@ import {
   DEFAULT_WATER_GOAL_ML,
   DEFAULT_WATER_START_TIME,
   generateWaterReminderTimes,
+  getNextCupMl,
   getNextWaterReminder,
 } from '../../lib/water/waterSchedule';
 import { waterReminderBridge } from '../../lib/water/waterBridge';
@@ -245,6 +246,12 @@ export const WaterPage: React.FC = () => {
 
   const todayRemainingMl = Math.max(0, effectiveGoalMl - todayTotalMl);
 
+  const nextCup = useMemo(
+    () =>
+      getNextCupMl(effectiveGoalMl, effectiveCount, todayTotalMl, todayLogs.length),
+    [effectiveCount, effectiveGoalMl, todayLogs.length, todayTotalMl]
+  );
+
   const nextReminder = useMemo(
     () =>
       reminderEnabled
@@ -356,7 +363,7 @@ export const WaterPage: React.FC = () => {
           <h1 className="text-2xl font-semibold tracking-tight text-[#2D2823]">
             每日喝水提醒与饮水统计
           </h1>
-          <p className="mt-1 text-xs text-[#7A7066]">
+          <p className="mt-1 text-xs text-[#655E55]">
             自定义全天饮水量、喝水次数与手机推送时刻表，辅助燃脂代谢与减脂期饱腹感
           </p>
         </div>
@@ -388,15 +395,15 @@ export const WaterPage: React.FC = () => {
               <span className="text-lg font-bold text-[#2D2823]">
                 {todayTotalMl}
               </span>
-              <span className="text-[10px] text-[#7A7066]">今日 mL</span>
+              <span className="text-[10px] text-[#655E55]">今日 mL</span>
             </ProgressRing>
 
             <div className="space-y-1.5">
-              <div className="text-xs text-[#7A7066]">今日目标饮水量</div>
+              <div className="text-xs text-[#655E55]">今日目标饮水量</div>
               <div className="text-xl font-semibold text-[#2D2823]">
                 {effectiveGoalMl} mL
               </div>
-              <div className="text-xs text-[#7A7066]">
+              <div className="text-xs text-[#655E55]">
                 已喝 <strong>{todayLogs.length}</strong> / {effectiveCount} 次 ·{' '}
                 {todayRemainingMl > 0
                   ? `还差 ${todayRemainingMl} mL`
@@ -406,21 +413,37 @@ export const WaterPage: React.FC = () => {
           </div>
 
           <div className="flex-1 space-y-3">
-            <div className="text-xs font-medium text-[#7A7066]">
-              快捷记录喝水（按设定次数，每次建议饮水{' '}
-              <strong className="text-[#3B82A6]">{suggestedCupMl} mL</strong>）
+            <div className="text-[13px] text-[#655E55]">
+              {nextCup.isFinalRemainder ? (
+                <>
+                  距今日目标仅差{' '}
+                  <strong className="text-[#3B82A6]">{nextCup.nextMl} mL</strong>
+                  ，点一次即可补完
+                </>
+              ) : (
+                <>
+                  快捷记录喝水（按设定次数，每次约{' '}
+                  <strong className="text-[#3B82A6]">{nextCup.avgCupMl} mL</strong>）
+                </>
+              )}
             </div>
 
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={() =>
-                  void addWaterLog(suggestedCupMl, today, '按次打卡')
+                  void addWaterLog(
+                    nextCup.nextMl,
+                    today,
+                    nextCup.isFinalRemainder ? '补足剩余' : '按次打卡'
+                  )
                 }
-                className="inline-flex items-center gap-1.5 rounded-2xl bg-[#3B82A6] px-4 py-2.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-[#316E8E]"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#3B82A6] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#316E8E]"
               >
                 <Droplets className="h-4 w-4" />
-                喝一杯 ({suggestedCupMl} mL)
+                {nextCup.isFinalRemainder
+                  ? `补完最后 ${nextCup.nextMl} mL`
+                  : `喝一杯 (${nextCup.nextMl} mL)`}
               </button>
 
               {[200, 300, 500].map((ml) => (
@@ -428,7 +451,7 @@ export const WaterPage: React.FC = () => {
                   key={ml}
                   type="button"
                   onClick={() => void addWaterLog(ml, today, '快捷喝水')}
-                  className="rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0] px-3.5 py-2.5 text-xs font-medium text-[#2D2823] transition hover:border-[#3B82A6] hover:text-[#3B82A6]"
+                  className="min-h-[44px] rounded-xl border border-[#E8E0D5] bg-[#F8F5F0] px-3.5 py-2 text-[13px] font-medium text-[#2D2823] transition hover:border-[#3B82A6] hover:text-[#3B82A6]"
                 >
                   + {ml} mL
                 </button>
@@ -444,11 +467,11 @@ export const WaterPage: React.FC = () => {
                 value={customMl}
                 onChange={(e) => setCustomMl(e.target.value)}
                 placeholder="输入其他水量 (mL)"
-                className="w-44 rounded-xl border border-[#E8E0D5] bg-[#F8F5F0] px-3 py-2 text-xs outline-none focus:border-[#3B82A6]"
+                className="min-h-[42px] w-44 rounded-xl border border-[#E8E0D5] bg-[#F8F5F0] px-3 py-2 text-[13px] outline-none focus:border-[#3B82A6]"
               />
               <button
                 type="submit"
-                className="inline-flex items-center gap-1 rounded-xl border border-[#3B82A6]/40 bg-white px-3 py-2 text-xs font-medium text-[#3B82A6] hover:bg-[#F2F7FA]"
+                className="inline-flex min-h-[42px] items-center gap-1 rounded-xl border border-[#3B82A6]/40 bg-white px-3 py-2 text-[13px] font-medium text-[#2A627F] hover:bg-[#F2F7FA]"
               >
                 <Plus className="h-3.5 w-3.5" />
                 记录水量
@@ -458,22 +481,39 @@ export const WaterPage: React.FC = () => {
         </div>
       </div>
 
-      {/* 喝水目标、次数与手机推送设置 */}
-      <form
-        onSubmit={handleSaveSettings}
-        className="rounded-3xl border border-[#E8E0D5] bg-white p-5 shadow-2xs sm:p-6"
-      >
+      {/* 可折叠的提醒时刻与系统推送设置（让今日饮水记录紧接打卡区） */}
+      <details className="group rounded-2xl border border-[#E8E0D5] bg-white">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-3.5 text-sm font-semibold text-[#2D2823] hover:bg-[#FAF7F2]">
+          <span className="flex items-center gap-2">
+            {reminderEnabled ? (
+              <Bell className="h-4 w-4 text-[#3B82A6]" />
+            ) : (
+              <BellOff className="h-4 w-4 text-[#655E55]" />
+            )}
+            提醒时刻与推送设置（{effectiveGoalMl} mL · {effectiveCount} 次/天）
+          </span>
+          <span className="text-xs font-medium text-[#655E55] group-open:hidden">
+            展开调整
+          </span>
+          <span className="hidden text-xs font-medium text-[#655E55] group-open:inline">
+            收起
+          </span>
+        </summary>
+        <form
+          onSubmit={handleSaveSettings}
+          className="border-t border-[#E8E0D5] p-5 sm:p-6"
+        >
         <div className="flex flex-col gap-3 border-b border-[#E8E0D5] pb-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="flex items-center gap-2 text-base font-semibold text-[#2D2823]">
               {reminderEnabled ? (
                 <Bell className="h-4 w-4 text-[#3B82A6]" />
               ) : (
-                <BellOff className="h-4 w-4 text-[#7A7066]" />
+                <BellOff className="h-4 w-4 text-[#655E55]" />
               )}
               自定义水量、次数与手机推送设置
             </h2>
-            <p className="mt-1 text-xs text-[#7A7066]">
+            <p className="mt-1 text-xs text-[#655E55]">
               修改目标水量或次数后可点击「按次数均分时间」自动排布整天提醒，支持自定义增删时间点
             </p>
           </div>
@@ -496,7 +536,7 @@ export const WaterPage: React.FC = () => {
               className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
                 reminderEnabled
                   ? 'bg-[#3B82A6] text-white'
-                  : 'border border-[#E8E0D5] bg-[#F8F5F0] text-[#7A7066]'
+                  : 'border border-[#E8E0D5] bg-[#F8F5F0] text-[#655E55]'
               }`}
             >
               {reminderEnabled ? '推送提醒：开启' : '推送提醒：关闭'}
@@ -506,7 +546,7 @@ export const WaterPage: React.FC = () => {
 
         <div className="mt-4 grid gap-4 md:grid-cols-4">
           <div className="rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0]/70 p-3.5">
-            <label className="block text-xs font-medium text-[#7A7066]">
+            <label className="block text-xs font-medium text-[#655E55]">
               1. 一天目标水量 (mL)
             </label>
             <input
@@ -524,7 +564,7 @@ export const WaterPage: React.FC = () => {
                   key={v}
                   type="button"
                   onClick={() => setGoalDraft(String(v))}
-                  className="rounded-lg bg-white px-2 py-0.5 text-[10px] font-medium text-[#7A7066] ring-1 ring-[#E8E0D5] hover:text-[#3B82A6]"
+                  className="rounded-lg bg-white px-2 py-0.5 text-[10px] font-medium text-[#655E55] ring-1 ring-[#E8E0D5] hover:text-[#3B82A6]"
                 >
                   {v}
                 </button>
@@ -533,7 +573,7 @@ export const WaterPage: React.FC = () => {
           </div>
 
           <div className="rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0]/70 p-3.5">
-            <label className="block text-xs font-medium text-[#7A7066]">
+            <label className="block text-xs font-medium text-[#655E55]">
               2. 一天喝水次数 (次)
             </label>
             <input
@@ -553,7 +593,7 @@ export const WaterPage: React.FC = () => {
                     setCountDraft(String(c));
                     handleRegenerateSchedule(c, startDraft, endDraft);
                   }}
-                  className="rounded-lg bg-white px-2 py-0.5 text-[10px] font-medium text-[#7A7066] ring-1 ring-[#E8E0D5] hover:text-[#3B82A6]"
+                  className="rounded-lg bg-white px-2 py-0.5 text-[10px] font-medium text-[#655E55] ring-1 ring-[#E8E0D5] hover:text-[#3B82A6]"
                 >
                   {c}次
                 </button>
@@ -562,7 +602,7 @@ export const WaterPage: React.FC = () => {
           </div>
 
           <div className="rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0]/70 p-3.5">
-            <label className="block text-xs font-medium text-[#7A7066]">
+            <label className="block text-xs font-medium text-[#655E55]">
               开始提醒时间
             </label>
             <input
@@ -571,11 +611,11 @@ export const WaterPage: React.FC = () => {
               onChange={(e) => setStartDraft(e.target.value)}
               className="mt-1.5 w-full rounded-xl border border-[#E8E0D5] bg-white px-3 py-2 text-sm font-semibold outline-none focus:border-[#3B82A6]"
             />
-            <p className="mt-2 text-[10px] text-[#7A7066]">每次约 {suggestedCupMl} mL</p>
+            <p className="mt-2 text-[10px] text-[#655E55]">每次约 {suggestedCupMl} mL</p>
           </div>
 
           <div className="rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0]/70 p-3.5">
-            <label className="block text-xs font-medium text-[#7A7066]">
+            <label className="block text-xs font-medium text-[#655E55]">
               结束提醒时间
             </label>
             <input
@@ -633,7 +673,7 @@ export const WaterPage: React.FC = () => {
                   type="button"
                   onClick={() => handleRemoveTimeChip(t)}
                   aria-label={`删除 ${t}`}
-                  className="text-[#7A7066] hover:text-[#B85D43]"
+                  className="text-[#655E55] hover:text-[#B85D43]"
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -642,7 +682,7 @@ export const WaterPage: React.FC = () => {
           </div>
 
           <div className="mt-3 flex flex-col gap-2 border-t border-[#E8E0D5] pt-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="text-[11px] text-[#7A7066]">
+            <div className="text-[11px] text-[#655E55]">
               {waterReminderBridge.isNativeAndroid()
                 ? '✅ 安卓 APK 已激活系统 AlarmManager 后台定时推送（锁屏也会通知，并可同步到 vivo WATCH GT 2）'
                 : capabilities.isSecureContext
@@ -677,6 +717,7 @@ export const WaterPage: React.FC = () => {
           </div>
         </div>
       </form>
+      </details>
 
       {/* 喝水统计量图表 + 今日喝水流水 */}
       <div className="grid gap-4 lg:grid-cols-3">
@@ -686,7 +727,7 @@ export const WaterPage: React.FC = () => {
               <h2 className="text-base font-semibold text-[#2D2823]">
                 喝水统计量分析
               </h2>
-              <p className="text-xs text-[#7A7066]">
+              <p className="text-xs text-[#655E55]">
                 日均 {periodStats.avgMl} mL · 达标 {periodStats.metDays} /{' '}
                 {statsDays} 天 · 累计 {periodStats.totalCount} 次
               </p>
@@ -701,7 +742,7 @@ export const WaterPage: React.FC = () => {
                   className={`rounded-lg px-3 py-1 text-xs font-medium transition ${
                     statsDays === d
                       ? 'bg-white text-[#2D2823] shadow-2xs'
-                      : 'text-[#7A7066]'
+                      : 'text-[#655E55]'
                   }`}
                 >
                   近 {d} 天
@@ -716,11 +757,11 @@ export const WaterPage: React.FC = () => {
                 <CartesianGrid strokeDasharray="3 3" stroke="#EFE8DD" />
                 <XAxis
                   dataKey="label"
-                  tick={{ fontSize: 11, fill: '#7A7066' }}
+                  tick={{ fontSize: 11, fill: '#655E55' }}
                   axisLine={{ stroke: '#E8E0D5' }}
                 />
                 <YAxis
-                  tick={{ fontSize: 11, fill: '#7A7066' }}
+                  tick={{ fontSize: 11, fill: '#655E55' }}
                   axisLine={{ stroke: '#E8E0D5' }}
                   width={44}
                 />
@@ -760,14 +801,14 @@ export const WaterPage: React.FC = () => {
               <h2 className="text-base font-semibold text-[#2D2823]">
                 今日喝水记录
               </h2>
-              <p className="text-xs text-[#7A7066]">
+              <p className="text-xs text-[#655E55]">
                 共 {todayLogs.length} 次 · 合计 {todayTotalMl} mL
               </p>
             </div>
           </div>
 
           {todayLogs.length === 0 ? (
-            <div className="rounded-2xl bg-[#F8F5F0] py-10 text-center text-xs text-[#7A7066]">
+            <div className="rounded-2xl bg-[#F8F5F0] py-10 text-center text-xs text-[#655E55]">
               今天还没有喝水记录，先点击上方「喝一杯」吧！
             </div>
           ) : (
@@ -785,7 +826,7 @@ export const WaterPage: React.FC = () => {
                       <div className="text-sm font-semibold text-[#2D2823]">
                         {log.amountMl} mL
                       </div>
-                      <div className="text-[11px] text-[#7A7066]">
+                      <div className="text-[11px] text-[#655E55]">
                         {new Date(log.createdAt).toLocaleTimeString('zh-CN', {
                           hour: '2-digit',
                           minute: '2-digit',
@@ -798,7 +839,7 @@ export const WaterPage: React.FC = () => {
                     type="button"
                     onClick={() => void deleteWaterLog(log.id)}
                     aria-label="删除饮水记录"
-                    className="rounded-lg p-1 text-[#7A7066] hover:bg-white hover:text-[#B85D43]"
+                    className="rounded-lg p-1 text-[#655E55] hover:bg-white hover:text-[#B85D43]"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -821,12 +862,12 @@ export const WaterPage: React.FC = () => {
           >
             <div className="w-full max-w-sm rounded-3xl border border-[#E8E0D5] bg-white p-6 text-center shadow-2xl">
               <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#3B82A6]/15 text-[#3B82A6]">
-                <Droplets className="h-7 w-7 animate-bounce" />
+                <Droplets className="h-7 w-7 motion-safe:animate-bounce" />
               </div>
               <h2 className="mt-4 text-xl font-bold text-[#2D2823]">
                 💧 该喝水啦！（{dueTimeLabel}）
               </h2>
-              <p className="mt-1.5 text-sm text-[#7A7066]">
+              <p className="mt-1.5 text-sm text-[#655E55]">
                 建议补充约{' '}
                 <strong className="text-[#3B82A6]">{suggestedCupMl} mL</strong>{' '}
                 温水（今日已喝 {todayTotalMl} / {effectiveGoalMl} mL）
@@ -847,7 +888,7 @@ export const WaterPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setDueModalOpen(false)}
-                  className="w-full rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0] py-2.5 text-xs font-medium text-[#7A7066] hover:text-[#2D2823]"
+                  className="w-full rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0] py-2.5 text-xs font-medium text-[#655E55] hover:text-[#2D2823]"
                 >
                   稍后提醒 / 关闭
                 </button>

@@ -128,7 +128,7 @@ export const AuthSyncModal: React.FC<AuthSyncModalProps> = ({
                     : 'Supabase 云端实时同步中'
                   : '本机体验模式'}
               </div>
-              <div className="truncate text-xs text-[#7A7066]">
+              <div className="truncate text-xs text-[#655E55]">
                 {syncMode === 'cloud' && user
                   ? `${user.email} · 最近同步 ${lastSyncedLabel}`
                   : '仅保存于当前浏览器，未跨设备同步'}
@@ -143,7 +143,7 @@ export const AuthSyncModal: React.FC<AuthSyncModalProps> = ({
                 onClose();
                 void signOut();
               }}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[#E8E0D5] bg-white px-3 py-1.5 text-xs font-medium text-[#7A7066] hover:text-[#2D2823]"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[#E8E0D5] bg-white px-3 py-1.5 text-xs font-medium text-[#655E55] hover:text-[#2D2823]"
             >
               <LogOut className="h-3.5 w-3.5" />
               退出账号
@@ -206,7 +206,7 @@ export const AuthSyncModal: React.FC<AuthSyncModalProps> = ({
             <p className="font-semibold text-[#2D2823]">
               如何开启「多端账号统一 + 安卓 4G/5G 流量访问」：
             </p>
-            <ol className="mt-2 list-decimal space-y-1.5 pl-4 text-[#7A7066]">
+            <ol className="mt-2 list-decimal space-y-1.5 pl-4 text-[#655E55]">
               <li>
                 在 Supabase 建免费项目，运行{' '}
                 <code className="rounded bg-white px-1">supabase/schema.sql</code>
@@ -230,7 +230,7 @@ export const AuthSyncModal: React.FC<AuthSyncModalProps> = ({
                 className={`flex-1 rounded-lg py-1.5 text-xs font-medium transition ${
                   mode === 'signin'
                     ? 'bg-white text-[#2D2823] shadow-xs'
-                    : 'text-[#7A7066]'
+                    : 'text-[#655E55]'
                 }`}
               >
                 邮箱登录
@@ -241,7 +241,7 @@ export const AuthSyncModal: React.FC<AuthSyncModalProps> = ({
                 className={`flex-1 rounded-lg py-1.5 text-xs font-medium transition ${
                   mode === 'signup'
                     ? 'bg-white text-[#2D2823] shadow-xs'
-                    : 'text-[#7A7066]'
+                    : 'text-[#655E55]'
                 }`}
               >
                 注册新账号
@@ -249,7 +249,7 @@ export const AuthSyncModal: React.FC<AuthSyncModalProps> = ({
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#7A7066]">
+              <label className="mb-1 block text-xs font-medium text-[#655E55]">
                 邮箱地址
               </label>
               <input
@@ -263,7 +263,7 @@ export const AuthSyncModal: React.FC<AuthSyncModalProps> = ({
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#7A7066]">
+              <label className="mb-1 block text-xs font-medium text-[#655E55]">
                 密码（至少 6 位）
               </label>
               <input
@@ -295,7 +295,7 @@ export const AuthSyncModal: React.FC<AuthSyncModalProps> = ({
 
         {/* JSON 备份工具 */}
         <div className="border-t border-[#E8E0D5] pt-4">
-          <div className="mb-2.5 text-xs font-medium text-[#7A7066]">
+          <div className="mb-2.5 text-xs font-medium text-[#655E55]">
             JSON 备份与导入迁移
           </div>
           <div className="grid grid-cols-2 gap-2.5">

@@ -453,11 +453,6 @@ export function seedUserDefaults(db, userId) {
     INSERT INTO profiles (user_id, current_weight_kg, target_weight_kg, active_formula_id, daily_stair_goal_min, planned_food_ids, updated_at)
     VALUES (?, 65, 60, ?, 30, '[]', ?)
   `).run(userId, firstFormulaId, now);
-
-  db.prepare(`
-    INSERT INTO weight_logs (id, user_id, log_date, weight_kg, notes, created_at)
-    VALUES (?, ?, ?, 65, '初始基准体重', ?)
-  `).run(crypto.randomUUID(), userId, localTodayDate(), now);
 }
 
 export function mapProfile(row) {

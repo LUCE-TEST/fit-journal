@@ -6,7 +6,7 @@
   --color-surface-warm: #F3EDE4;
   --color-border-warm: #E8E0D5;
   --color-ink: #2D2823;
-  --color-ink-muted: #7A7066;
+  --color-ink-muted: #655E55;
   --color-sage: #5C7C5E;
   --color-carbs: #C98A3E;
   --color-protein: #B85D43;
@@ -25,6 +25,21 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+::selection {
+  background-color: #DCE6DC;
+  color: #2D2823;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible {
+  outline: 2px solid #5C7C5E;
+  outline-offset: 2px;
+}
+
 @keyframes softPulse {
   0%, 100% {
     transform: scale(1);
@@ -38,6 +53,13 @@ body {
 
 .animate-heart-pulse {
   animation: softPulse 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-heart-pulse,
+  .animate-bounce {
+    animation: none !important;
+  }
 }
 
 /* 隐藏数字输入框默认上下箭头，保持极简观感 */

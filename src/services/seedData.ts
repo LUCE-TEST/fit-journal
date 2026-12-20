@@ -1,5 +1,4 @@
 import { DEFAULT_FORMULA_PRESETS } from '../lib/formula/evaluator';
-import { todayString } from '../lib/date';
 import type {
   DietFormula,
   FoodItem,
@@ -212,13 +211,5 @@ export function createStarterFoods(): FoodItem[] {
 }
 
 export function createStarterWeightLog() {
-  return [
-    {
-      id: 'weight-init',
-      logDate: todayString(),
-      weightKg: 65,
-      notes: '初始基准体重',
-      createdAt: new Date().toISOString(),
-    },
-  ];
+  return [];
 }

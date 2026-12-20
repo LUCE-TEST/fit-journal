@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeft,
   ArrowRight,
   BookOpen,
   Camera,
@@ -11,12 +12,13 @@ import {
   Trash2,
   UtensilsCrossed,
 } from 'lucide-react';
-import { todayString } from '../../lib/date';
+import { formatDisplayDate, todayString } from '../../lib/date';
 import { normalizeFoodCategory } from '../../lib/diet/foodCategory';
 import { useApp } from '../../store/AppContext';
 import {
   BASIS_LABELS,
   FOOD_CATEGORY_LABELS,
+  MEAL_LABELS,
   type FoodCategory,
   type FoodItem,
 } from '../../types/domain';
@@ -34,6 +36,8 @@ export const FoodsPage: React.FC = () => {
     setFoodsView,
     openMasterCatalog,
     openDietPlanner,
+    pendingMealDraft,
+    finishFoodForMealDraft,
     deleteFood,
     togglePlannedFood,
     clearPlannedFoods,
@@ -47,6 +51,17 @@ export const FoodsPage: React.FC = () => {
   const [formOpen, setFormOpen] = useState(false);
   const [editingFood, setEditingFood] = useState<FoodItem | null>(null);
   const [quickAddFood, setQuickAddFood] = useState<FoodItem | null>(null);
+
+  // 从昨日晚餐等补记草稿跳过来时，直达拍营养表弹窗并记住关键词
+  useEffect(() => {
+    if (!pendingMealDraft) return;
+    if (pendingMealDraft.searchQuery) {
+      setSearch(pendingMealDraft.searchQuery);
+    }
+    if (pendingMealDraft.openOcr) {
+      setOcrOpen(true);
+    }
+  }, [pendingMealDraft]);
 
   const plannedSet = useMemo(
     () => new Set(profile.plannedFoodIds ?? []),
@@ -105,25 +120,46 @@ export const FoodsPage: React.FC = () => {
   }, [plannedFoods]);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="space-y-4 sm:space-y-5">
+      {pendingMealDraft && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#5C7C5E]/35 bg-[#EEF4EE] px-4 py-3 text-[13px] text-[#365338]">
+          <span className="font-medium">
+            正在为{' '}
+            <strong>
+              {formatDisplayDate(pendingMealDraft.logDate)} ·{' '}
+              {MEAL_LABELS[pendingMealDraft.mealType]}
+            </strong>{' '}
+            补充食材，保存后自动返回继续记餐
+          </span>
+          <button
+            type="button"
+            onClick={() => finishFoodForMealDraft(null)}
+            className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-xl bg-white px-3 text-[13px] font-semibold text-[#3F5D41] ring-1 ring-[#5C7C5E]/25 hover:bg-[#F8F5F0]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            返回继续记餐
+          </button>
+        </div>
+      )}
+
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[#2D2823]">
-            食物热量与营养库
+          <h1 className="text-[22px] font-semibold tracking-tight text-[#2D2823] sm:text-2xl">
+            食物热量库
           </h1>
-          <p className="mt-1 text-xs text-[#7A7066]">
-            维护「我的饮食库」（OCR 拍照 / 手动录入），或从「食物热量总库」一键拉取常见食材参与自动配餐
+          <p className="mt-1 text-[13px] text-[#655E55]">
+            维护个人饮食库，或从标准总库加入常见食材
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2.5">
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={() => setOcrOpen(true)}
-            className="inline-flex items-center gap-2 rounded-2xl bg-[#5C7C5E] px-4 py-2.5 text-sm font-medium text-white shadow-xs transition hover:bg-[#4E6B50]"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#5C7C5E] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#4E6B50]"
           >
             <Camera className="h-4 w-4" />
-            OCR 扫包装袋
+            拍营养表
           </button>
           <button
             type="button"
@@ -131,7 +167,7 @@ export const FoodsPage: React.FC = () => {
               setEditingFood(null);
               setFormOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 rounded-2xl border border-[#E8E0D5] bg-white px-4 py-2.5 text-sm font-medium text-[#2D2823] transition hover:bg-[#F3EDE4]"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#E8E0D5] bg-white px-4 py-2 text-sm font-medium text-[#2D2823] transition hover:bg-[#F3EDE4]"
           >
             <Plus className="h-4 w-4 text-[#5C7C5E]" />
             手动录入
@@ -139,52 +175,43 @@ export const FoodsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* 顶部双库视图切换：我的饮食库 vs 食物热量总库 */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-[#E8E0D5] bg-white p-2 shadow-2xs">
-        <div className="inline-flex flex-1 flex-wrap gap-1.5 sm:flex-none">
+      {/* 顶部双库切换（精简文案：「我的 N」「总库 N」） */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E8E0D5] bg-white p-1.5">
+        <div className="inline-flex flex-1 gap-1.5 sm:flex-none">
           <button
             type="button"
             onClick={() => setFoodsView('mine')}
-            className={`inline-flex flex-1 items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-medium transition sm:flex-none ${
+            className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl px-4 text-sm font-medium transition sm:flex-none ${
               foodsView === 'mine'
-                ? 'bg-[#5C7C5E] text-white shadow-xs'
-                : 'text-[#7A7066] hover:bg-[#F8F5F0] hover:text-[#2D2823]'
+                ? 'bg-[#5C7C5E] text-white'
+                : 'text-[#655E55] hover:bg-[#F8F5F0] hover:text-[#2D2823]'
             }`}
           >
             <UtensilsCrossed className="h-4 w-4" />
-            我的饮食库 ({foods.length})
+            我的 {foods.length}
           </button>
 
           <button
             type="button"
             onClick={() => setFoodsView('master')}
-            className={`inline-flex flex-1 items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-medium transition sm:flex-none ${
+            className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl px-4 text-sm font-medium transition sm:flex-none ${
               foodsView === 'master'
-                ? 'bg-[#5C7C5E] text-white shadow-xs'
-                : 'text-[#7A7066] hover:bg-[#F8F5F0] hover:text-[#2D2823]'
+                ? 'bg-[#5C7C5E] text-white'
+                : 'text-[#655E55] hover:bg-[#F8F5F0] hover:text-[#2D2823]'
             }`}
           >
             <BookOpen className="h-4 w-4" />
-            食物热量总库 ({masterFoods.length})
-            <span
-              className={`rounded-full px-2 py-0.5 text-[10px] ${
-                foodsView === 'master'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-[#C98A3E]/15 text-[#9F6824]'
-              }`}
-            >
-              国标第6版
-            </span>
+            总库 {masterFoods.length}
           </button>
         </div>
 
         <button
           type="button"
           onClick={() => openDietPlanner('smart')}
-          className="inline-flex items-center gap-1 rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0] px-3.5 py-2 text-xs font-medium text-[#2D2823] transition hover:bg-[#F3EDE4]"
+          className="inline-flex min-h-[40px] items-center gap-1 rounded-xl px-3 text-[13px] font-medium text-[#3F5D41] transition hover:bg-[#EEF4EE]"
         >
-          返回今日配餐计算
-          <ArrowRight className="h-3.5 w-3.5 text-[#5C7C5E]" />
+          返回配餐
+          <ArrowRight className="h-3.5 w-3.5" />
         </button>
       </div>
 
@@ -216,7 +243,7 @@ export const FoodsPage: React.FC = () => {
             <button
               type="button"
               onClick={() => void clearPlannedFoods()}
-              className="rounded-xl border border-[#D4DFD4] bg-white px-3 py-2 text-xs font-medium text-[#7A7066] hover:text-[#2D2823]"
+              className="rounded-xl border border-[#D4DFD4] bg-white px-3 py-2 text-xs font-medium text-[#655E55] hover:text-[#2D2823]"
             >
               清空标记
             </button>
@@ -235,7 +262,7 @@ export const FoodsPage: React.FC = () => {
       {/* 搜索与筛选 */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="relative flex-1">
-          <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#7A7066]" />
+          <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#655E55]" />
           <input
             type="text"
             value={search}
@@ -274,7 +301,7 @@ export const FoodsPage: React.FC = () => {
               className={`rounded-xl px-3 py-1.5 text-xs font-medium transition ${
                 categoryFilter === tab.id
                   ? 'bg-white text-[#2D2823] shadow-2xs'
-                  : 'text-[#7A7066]'
+                  : 'text-[#655E55]'
               }`}
             >
               {tab.label}
@@ -289,7 +316,7 @@ export const FoodsPage: React.FC = () => {
           <p className="text-sm font-medium text-[#2D2823]">
             没有找到符合条件的食物
           </p>
-          <p className="mt-1 text-xs text-[#7A7066]">
+          <p className="mt-1 text-xs text-[#655E55]">
             可以从「食物热量总库」一键拉取常见食材，或点击右上角「OCR 扫包装袋」录入
           </p>
           <button
@@ -349,7 +376,7 @@ export const FoodsPage: React.FC = () => {
                           </span>
                         )}
                       </div>
-                      <p className="mt-0.5 text-xs text-[#7A7066]">
+                      <p className="mt-0.5 text-xs text-[#655E55]">
                         {food.brand ? `${food.brand} · ` : ''}
                         {BASIS_LABELS[food.basisType]}
                         {food.basisType === 'per_serving' && food.servingSizeG
@@ -362,7 +389,7 @@ export const FoodsPage: React.FC = () => {
                       <div className="text-base font-bold text-[#2D2823]">
                         {food.caloriesKcal}
                       </div>
-                      <div className="text-[10px] text-[#7A7066]">kcal</div>
+                      <div className="text-[10px] text-[#655E55]">kcal</div>
                     </div>
                   </div>
 
@@ -421,7 +448,7 @@ export const FoodsPage: React.FC = () => {
                         setFormOpen(true);
                       }}
                       aria-label="编辑食物"
-                      className="rounded-xl p-1.5 text-[#7A7066] hover:bg-[#F3EDE4] hover:text-[#2D2823]"
+                      className="rounded-xl p-1.5 text-[#655E55] hover:bg-[#F3EDE4] hover:text-[#2D2823]"
                     >
                       <Edit3 className="h-4 w-4" />
                     </button>
@@ -429,7 +456,7 @@ export const FoodsPage: React.FC = () => {
                       type="button"
                       onClick={() => void deleteFood(food.id)}
                       aria-label="删除食物"
-                      className="rounded-xl p-1.5 text-[#7A7066] hover:bg-[#F3EDE4] hover:text-[#B85D43]"
+                      className="rounded-xl p-1.5 text-[#655E55] hover:bg-[#F3EDE4] hover:text-[#B85D43]"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -443,12 +470,23 @@ export const FoodsPage: React.FC = () => {
         </>
       )}
 
-      <OcrScannerModal open={ocrOpen} onClose={() => setOcrOpen(false)} />
+      <OcrScannerModal
+        open={ocrOpen}
+        onClose={() => setOcrOpen(false)}
+        onSaved={(created) => {
+          if (pendingMealDraft) finishFoodForMealDraft(created);
+        }}
+      />
 
       <FoodFormModal
         open={formOpen}
         onClose={() => setFormOpen(false)}
         editingFood={editingFood}
+        onSaved={(created) => {
+          if (pendingMealDraft && !editingFood) {
+            finishFoodForMealDraft(created);
+          }
+        }}
       />
 
       <AddMealModal

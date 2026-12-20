@@ -588,7 +588,7 @@ export const WorkoutPage: React.FC = () => {
           <h1 className="text-2xl font-semibold tracking-tight text-[#2D2823]">
             爬楼梯锻炼
           </h1>
-          <p className="mt-1 text-xs text-[#7A7066]">
+          <p className="mt-1 text-xs text-[#655E55]">
             每日目标 {goalMinutes} 分钟 · 支持多次分段累计完成、结束提醒与 vivo WATCH GT 2 双向联动
           </p>
         </div>
@@ -624,7 +624,7 @@ export const WorkoutPage: React.FC = () => {
               className={`rounded-lg px-4 py-1.5 text-xs font-medium transition ${
                 timer.mode === 'countdown'
                   ? 'bg-white text-[#2D2823] shadow-2xs'
-                  : 'text-[#7A7066]'
+                  : 'text-[#655E55]'
               }`}
             >
               {goalMinutes} 分钟倒计时
@@ -635,16 +635,16 @@ export const WorkoutPage: React.FC = () => {
               className={`rounded-lg px-4 py-1.5 text-xs font-medium transition ${
                 timer.mode === 'stopwatch'
                   ? 'bg-white text-[#2D2823] shadow-2xs'
-                  : 'text-[#7A7066]'
+                  : 'text-[#655E55]'
               }`}
             >
               正计时累计
             </button>
           </div>
 
-          {/* 暖色调圆形计时表盘 */}
-          <div className="relative flex h-60 w-60 items-center justify-center">
-            <svg width="240" height="240" className="-rotate-90">
+          {/* 暖色调圆形计时表盘（320×640 短屏自适应缩小，保证「开始爬楼梯」完整可见） */}
+          <div className="relative flex h-44 w-44 items-center justify-center sm:h-60 sm:w-60">
+            <svg viewBox="0 0 240 240" className="h-full w-full -rotate-90">
               <circle
                 cx="120"
                 cy="120"
@@ -668,15 +668,15 @@ export const WorkoutPage: React.FC = () => {
             </svg>
 
             <div className="absolute inset-0 flex flex-col items-center justify-center">
-              <span className="text-[11px] font-medium tracking-wider text-[#7A7066]">
+              <span className="text-[11px] font-medium tracking-wider text-[#655E55]">
                 {timer.mode === 'countdown'
                   ? `距离 ${goalMinutes} 分钟剩余`
                   : '本次已爬楼梯'}
               </span>
-              <span className="mt-1 font-mono text-5xl font-bold tracking-tight text-[#2D2823]">
+              <span className="mt-1 font-mono text-4xl font-bold tracking-tight tabular-nums text-[#2D2823] sm:text-5xl">
                 {displayClock}
               </span>
-              <span className="mt-2 rounded-full bg-[#F3EDE4] px-3 py-0.5 text-[11px] font-medium text-[#7A7066]">
+              <span className="mt-1.5 rounded-full bg-[#F3EDE4] px-2.5 py-0.5 text-[11px] font-medium text-[#655E55] sm:mt-2 sm:px-3">
                 {timer.status === 'running'
                   ? `进行中 · 约 ${estimateStairCalories(profile.currentWeightKg, elapsedSeconds)} kcal`
                   : elapsedSeconds > 0
@@ -687,7 +687,7 @@ export const WorkoutPage: React.FC = () => {
           </div>
 
           {/* 控制按钮组 */}
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-3 sm:mt-6">
             <button
               type="button"
               onClick={handleToggleRun}
@@ -720,7 +720,7 @@ export const WorkoutPage: React.FC = () => {
                   type="button"
                   onClick={handleReset}
                   aria-label="重置计时器"
-                  className="inline-flex items-center justify-center rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0] p-3.5 text-[#7A7066] transition hover:bg-[#F3EDE4] hover:text-[#2D2823]"
+                  className="inline-flex items-center justify-center rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0] p-3.5 text-[#655E55] transition hover:bg-[#F3EDE4] hover:text-[#2D2823]"
                 >
                   <RotateCcw className="h-4 w-4" />
                 </button>
@@ -748,7 +748,7 @@ export const WorkoutPage: React.FC = () => {
                     <span className="text-2xl font-bold text-[#C96852]">
                       {activeHrStats.latestBpm}
                     </span>
-                    <span className="text-xs font-medium text-[#7A7066]">
+                    <span className="text-xs font-medium text-[#655E55]">
                       BPM（手表实时）
                     </span>
                   </div>
@@ -795,7 +795,7 @@ export const WorkoutPage: React.FC = () => {
                   </div>
                 )}
 
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#7A7066]">
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#655E55]">
                   <span>{liveHrZone.hint}</span>
                   <span>
                     平均 {activeHrStats.avgBpm ?? activeHrStats.latestBpm} · 最高{' '}
@@ -818,7 +818,7 @@ export const WorkoutPage: React.FC = () => {
                   {alarmPrefs.enabled ? (
                     <BellRing className="h-4 w-4 shrink-0 text-[#5C7C5E]" />
                   ) : (
-                    <BellOff className="h-4 w-4 shrink-0 text-[#7A7066]" />
+                    <BellOff className="h-4 w-4 shrink-0 text-[#655E55]" />
                   )}
                   <span className="text-sm font-semibold text-[#2D2823]">
                     计时结束提醒
@@ -834,7 +834,7 @@ export const WorkoutPage: React.FC = () => {
                     </span>
                   )}
                 </div>
-                <p className="mt-1 text-xs text-[#7A7066]">
+                <p className="mt-1 text-xs text-[#655E55]">
                   {alarmPrefs.enabled
                     ? `到 ${goalMinutes} 分钟将触发：${channelChips.join(' · ') || '页内强弹窗'}`
                     : '已关闭结束提醒，仅静默计时'}
@@ -856,12 +856,12 @@ export const WorkoutPage: React.FC = () => {
                   onClick={() => setShowReminderSettings((v) => !v)}
                   className="inline-flex items-center gap-1 rounded-xl border border-[#E8E0D5] bg-white px-3 py-1.5 text-xs font-medium text-[#2D2823] transition hover:bg-[#F3EDE4]"
                 >
-                  <SlidersHorizontal className="h-3.5 w-3.5 text-[#7A7066]" />
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-[#655E55]" />
                   提醒设置
                   {showReminderSettings ? (
-                    <ChevronUp className="h-3.5 w-3.5 text-[#7A7066]" />
+                    <ChevronUp className="h-3.5 w-3.5 text-[#655E55]" />
                   ) : (
-                    <ChevronDown className="h-3.5 w-3.5 text-[#7A7066]" />
+                    <ChevronDown className="h-3.5 w-3.5 text-[#655E55]" />
                   )}
                 </button>
 
@@ -873,7 +873,7 @@ export const WorkoutPage: React.FC = () => {
                   className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
                     alarmPrefs.enabled
                       ? 'bg-[#5C7C5E] text-white'
-                      : 'border border-[#E8E0D5] bg-white text-[#7A7066]'
+                      : 'border border-[#E8E0D5] bg-white text-[#655E55]'
                   }`}
                 >
                   {alarmPrefs.enabled ? '已开启' : '已关闭'}
@@ -918,7 +918,7 @@ export const WorkoutPage: React.FC = () => {
                           className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
                             alarmPrefs.soundType === sound
                               ? 'bg-[#5C7C5E] text-white'
-                              : 'border border-[#E8E0D5] bg-white text-[#7A7066] hover:text-[#2D2823]'
+                              : 'border border-[#E8E0D5] bg-white text-[#655E55] hover:text-[#2D2823]'
                           }`}
                         >
                           {ALARM_SOUND_LABELS[sound]}
@@ -934,7 +934,7 @@ export const WorkoutPage: React.FC = () => {
                     <span className="font-medium text-[#2D2823]">
                       中文语音播报
                       {!capabilities.supportsVoice && (
-                        <span className="ml-1 text-[10px] font-normal text-[#7A7066]">
+                        <span className="ml-1 text-[10px] font-normal text-[#655E55]">
                           (当前浏览器不支持)
                         </span>
                       )}
@@ -956,7 +956,7 @@ export const WorkoutPage: React.FC = () => {
                     <span className="font-medium text-[#2D2823]">
                       手机震动提醒
                       {!capabilities.supportsVibration && (
-                        <span className="ml-1 text-[10px] font-normal text-[#7A7066]">
+                        <span className="ml-1 text-[10px] font-normal text-[#655E55]">
                           (安卓/鸿蒙支持)
                         </span>
                       )}
@@ -980,7 +980,7 @@ export const WorkoutPage: React.FC = () => {
                       运动时保持屏幕常亮
                       {!capabilities.supportsWakeLock ||
                       !capabilities.isSecureContext ? (
-                        <span className="ml-1 text-[10px] font-normal text-[#7A7066]">
+                        <span className="ml-1 text-[10px] font-normal text-[#655E55]">
                           (需 HTTPS/本机)
                         </span>
                       ) : null}
@@ -1000,7 +1000,7 @@ export const WorkoutPage: React.FC = () => {
                       系统桌面/横幅通知
                     </span>
                     {!capabilities.isSecureContext ? (
-                      <span className="text-[10px] text-[#7A7066]">
+                      <span className="text-[10px] text-[#655E55]">
                         HTTP 降级为页内强提醒
                       </span>
                     ) : notifPermission === 'granted' ? (
@@ -1045,7 +1045,7 @@ export const WorkoutPage: React.FC = () => {
                     className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-medium ${
                       watchIsConnected
                         ? 'bg-[#5C7C5E]/15 text-[#3F5D41]'
-                        : 'bg-[#F3EDE4] text-[#7A7066]'
+                        : 'bg-[#F3EDE4] text-[#655E55]'
                     }`}
                   >
                     <Activity className="h-3 w-3" />
@@ -1056,7 +1056,7 @@ export const WorkoutPage: React.FC = () => {
                         : '等待手表伴侣连接'}
                   </span>
                 </div>
-                <p className="mt-1 text-xs text-[#7A7066]">
+                <p className="mt-1 text-xs text-[#655E55]">
                   {watchSyncEnabled
                     ? '手机开始/暂停爬楼梯自动同步到 vivo 手表表盘，手表心率每秒回传手机'
                     : '已暂停向手表自动同步计时'}
@@ -1071,9 +1071,9 @@ export const WorkoutPage: React.FC = () => {
                 >
                   手表配对与安装
                   {watchPanelOpen ? (
-                    <ChevronUp className="h-3.5 w-3.5 text-[#7A7066]" />
+                    <ChevronUp className="h-3.5 w-3.5 text-[#655E55]" />
                   ) : (
-                    <ChevronDown className="h-3.5 w-3.5 text-[#7A7066]" />
+                    <ChevronDown className="h-3.5 w-3.5 text-[#655E55]" />
                   )}
                 </button>
 
@@ -1085,7 +1085,7 @@ export const WorkoutPage: React.FC = () => {
                   className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
                     watchSyncEnabled
                       ? 'bg-[#5C7C5E] text-white'
-                      : 'border border-[#E8E0D5] bg-[#F8F5F0] text-[#7A7066]'
+                      : 'border border-[#E8E0D5] bg-[#F8F5F0] text-[#655E55]'
                   }`}
                 >
                   {watchSyncEnabled ? '联动开启' : '已关闭'}
@@ -1125,7 +1125,7 @@ export const WorkoutPage: React.FC = () => {
                         type="button"
                         disabled={regeneratingCode}
                         onClick={() => void handleRegeneratePairCode()}
-                        className="inline-flex items-center gap-1 rounded-xl border border-[#D4DFD4] bg-white px-3 py-1.5 text-xs font-medium text-[#7A7066] hover:text-[#2D2823] disabled:opacity-50"
+                        className="inline-flex items-center gap-1 rounded-xl border border-[#D4DFD4] bg-white px-3 py-1.5 text-xs font-medium text-[#655E55] hover:text-[#2D2823] disabled:opacity-50"
                       >
                         <RefreshCw
                           className={`h-3.5 w-3.5 ${regeneratingCode ? 'animate-spin' : ''}`}
@@ -1146,7 +1146,7 @@ export const WorkoutPage: React.FC = () => {
                     <div className="font-semibold text-[#2D2823]">
                       1. 手表端 · BlueOS 3.0 伴侣 (`watch-blueos/`)
                     </div>
-                    <p className="mt-1 text-[11px] leading-relaxed text-[#7A7066]">
+                    <p className="mt-1 text-[11px] leading-relaxed text-[#655E55]">
                       已适配 vivo WATCH GT 2（432×514）。用「蓝河 Studio」导入项目并安装到手表的手表，输入上方 6 位配对码后即可实时接收手机倒计时并通过光学传感器回传心率。
                     </p>
                   </div>
@@ -1155,7 +1155,7 @@ export const WorkoutPage: React.FC = () => {
                     <div className="font-semibold text-[#2D2823]">
                       2. 手机端 · vivo 原生 APK (`android/`)
                     </div>
-                    <p className="mt-1 text-[11px] leading-relaxed text-[#7A7066]">
+                    <p className="mt-1 text-[11px] leading-relaxed text-[#655E55]">
                       已内置 `VivoWatchPlugin` 原生插件（状态：
                       {nativeWatchStatus?.available
                         ? nativeWatchStatus.sdkLinked
@@ -1179,7 +1179,7 @@ export const WorkoutPage: React.FC = () => {
             <h2 className="text-base font-semibold text-[#2D2823]">
               爬楼梯打卡记录
             </h2>
-            <p className="text-xs text-[#7A7066]">
+            <p className="text-xs text-[#655E55]">
               今日已累计 {Math.round((todayCompletedSeconds / 60) * 10) / 10} 分钟（共{' '}
               {todayLogs.length} 次）
             </p>
@@ -1199,7 +1199,7 @@ export const WorkoutPage: React.FC = () => {
             onSubmit={handleManualSubmit}
             className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0] p-3"
           >
-            <span className="text-xs text-[#7A7066]">补录今日爬楼梯时长：</span>
+            <span className="text-xs text-[#655E55]">补录今日爬楼梯时长：</span>
             <input
               type="number"
               min="1"
@@ -1208,7 +1208,7 @@ export const WorkoutPage: React.FC = () => {
               onChange={(e) => setManualMinutes(e.target.value)}
               className="w-20 rounded-xl border border-[#E8E0D5] bg-white px-2.5 py-1.5 text-sm font-semibold outline-none focus:border-[#5C7C5E]"
             />
-            <span className="text-xs text-[#7A7066]">分钟</span>
+            <span className="text-xs text-[#655E55]">分钟</span>
             <button
               type="submit"
               className="ml-auto rounded-xl bg-[#5C7C5E] px-4 py-1.5 text-xs font-medium text-white hover:bg-[#4E6B50]"
@@ -1219,7 +1219,7 @@ export const WorkoutPage: React.FC = () => {
         )}
 
         {workoutLogs.length === 0 ? (
-          <div className="rounded-2xl bg-[#F8F5F0] py-8 text-center text-xs text-[#7A7066]">
+          <div className="rounded-2xl bg-[#F8F5F0] py-8 text-center text-xs text-[#655E55]">
             还没有爬楼梯打卡记录，点击上方「开始爬楼梯」完成今天的第一组吧！
           </div>
         ) : (
@@ -1247,7 +1247,7 @@ export const WorkoutPage: React.FC = () => {
                         </span>
                       )}
                     </div>
-                    <div className="text-[11px] text-[#7A7066]">
+                    <div className="text-[11px] text-[#655E55]">
                       {formatDisplayDate(log.logDate)} · 估算消耗{' '}
                       {Math.round(log.estimatedKcal)} kcal
                     </div>
@@ -1257,7 +1257,7 @@ export const WorkoutPage: React.FC = () => {
                   type="button"
                   onClick={() => void deleteWorkoutLog(log.id)}
                   aria-label="删除锻炼记录"
-                  className="rounded-xl p-1.5 text-[#7A7066] hover:bg-white hover:text-[#B85D43]"
+                  className="rounded-xl p-1.5 text-[#655E55] hover:bg-white hover:text-[#B85D43]"
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
@@ -1280,14 +1280,14 @@ export const WorkoutPage: React.FC = () => {
             <div className="w-full max-w-md rounded-3xl border border-[#E8E0D5] bg-white p-6 text-center shadow-2xl">
               <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#5C7C5E]/15 text-[#5C7C5E]">
                 <BellRing
-                  className={`h-8 w-8 ${alarmRinging ? 'animate-bounce' : ''}`}
+                  className={`h-8 w-8 ${alarmRinging ? 'motion-safe:animate-bounce' : ''}`}
                 />
               </div>
 
               <h2 className="mt-4 text-xl font-bold text-[#2D2823]">
                 🎉 爬楼梯 {goalMinutes} 分钟计时结束！
               </h2>
-              <p className="mt-1.5 text-sm text-[#7A7066]">
+              <p className="mt-1.5 text-sm text-[#655E55]">
                 本次已计{' '}
                 <span className="font-semibold text-[#2D2823]">
                   {formatClock(elapsedSeconds)}
@@ -1336,7 +1336,7 @@ export const WorkoutPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={stopAllReminderAlerts}
-                  className="inline-flex w-full items-center justify-center rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0] px-5 py-3 text-xs font-medium text-[#7A7066] transition hover:bg-[#F3EDE4] hover:text-[#2D2823]"
+                  className="inline-flex w-full items-center justify-center rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0] px-5 py-3 text-xs font-medium text-[#655E55] transition hover:bg-[#F3EDE4] hover:text-[#2D2823]"
                 >
                   关闭提醒（暂不打卡）
                 </button>
