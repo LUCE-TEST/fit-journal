@@ -1,12 +1,22 @@
 {
   "package": "com.fitjournal.watch",
   "name": "轻步健身",
+  "icon": "assets/icon.png",
   "versionName": "1.0.0",
   "versionCode": 1,
-  "minPlatformVersion": 3,
-  "deviceTypeList": ["watch-square", "watch"],
+  "appCategory": [
+    "sports",
+    "lifestyle"
+  ],
+  "deviceTypeList": [
+    "watch-square",
+    "watch"
+  ],
   "config": {
     "designWidth": 432
+  },
+  "display": {
+    "backgroundColor": "#141210"
   },
   "router": {
     "entry": "pages/Index",
@@ -22,32 +32,26 @@
   "permissions": [
     {
       "name": "watch.permission.READ_HEALTH_DATA"
-    },
-    {
-      "name": "@blueos.health"
-    },
-    {
-      "name": "@blueos.hardware"
-    },
-    {
-      "name": "@blueos.network.fetch"
     }
   ],
   "features": [
     {
-      "name": "@blueos.health.health"
+      "name": "blueos.app.appmanager.router"
     },
     {
-      "name": "@blueos.hardware.vibrator"
+      "name": "blueos.health.health"
     },
     {
-      "name": "@blueos.hardware.brightness"
+      "name": "blueos.hardware.vibrator.vibrator"
     },
     {
-      "name": "@blueos.network.fetch"
+      "name": "blueos.hardware.display.brightness"
     },
     {
-      "name": "@blueos.storage.storage"
+      "name": "blueos.network.fetch"
+    },
+    {
+      "name": "blueos.storage.storage"
     }
   ]
 }

@@ -113,7 +113,7 @@
 </style>
 
 <script>
-import router from '@blueos.router';
+import router from '@blueos.app.appmanager.router';
 import {
   loadPairCode,
   savePairCode,

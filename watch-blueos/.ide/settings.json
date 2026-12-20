@@ -1,0 +1,10 @@
+{
+  "blue-os-previewer.device": "watch-square",
+  "blue-os-previewer.resolution": {
+    "width": 432,
+    "height": 514
+  },
+  "blue-os-previewer.appUpdateMethod": 0,
+  "blue-os-previewer.appMode": "",
+  "blue-os-previewer.widgetModuleName": ""
+}

@@ -16,64 +16,76 @@ export function formatClock(totalSeconds) {
 
 export function loadPairCode() {
   return new Promise((resolve) => {
-    storage.get({
-      key: PAIR_CODE_STORAGE_KEY,
-      default: '',
-      success(data) {
-        resolve(typeof data === 'string' ? data.trim() : '');
-      },
-      fail() {
-        resolve('');
-      },
-    });
+    try {
+      storage.get({
+        key: PAIR_CODE_STORAGE_KEY,
+        default: '',
+        success(data) {
+          resolve(typeof data === 'string' ? data.trim() : '');
+        },
+        fail() {
+          resolve('');
+        },
+      });
+    } catch (_err) {
+      resolve('');
+    }
   });
 }
 
 export function savePairCode(code) {
   return new Promise((resolve) => {
-    storage.set({
-      key: PAIR_CODE_STORAGE_KEY,
-      value: String(code || '').trim(),
-      success() {
-        resolve(true);
-      },
-      fail() {
-        resolve(false);
-      },
-    });
+    try {
+      storage.set({
+        key: PAIR_CODE_STORAGE_KEY,
+        value: String(code || '').trim(),
+        success() {
+          resolve(true);
+        },
+        fail() {
+          resolve(false);
+        },
+      });
+    } catch (_err) {
+      resolve(false);
+    }
   });
 }
 
 export function sendWatchHeartbeat(code, bpm) {
   return new Promise((resolve, reject) => {
-    fetch.fetch({
-      url: `${SERVER_BASE_URL}/api/watch/heartbeat`,
-      method: 'POST',
-      header: {
-        'Content-Type': 'application/json',
-      },
-      data: JSON.stringify({
-        code,
-        watchModel: WATCH_MODEL,
-        bpm: bpm != null ? Math.round(bpm) : null,
-        timestamp: Date.now(),
-      }),
-      success(res) {
-        try {
-          const parsed =
-            typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
-          if (res.code >= 200 && res.code < 300) {
-            resolve(parsed);
-          } else {
-            reject(new Error((parsed && parsed.error) || `HTTP ${res.code}`));
+    try {
+      fetch.fetch({
+        url: `${SERVER_BASE_URL}/api/watch/heartbeat`,
+        method: 'POST',
+        header: {
+          'Content-Type': 'application/json',
+        },
+        data: JSON.stringify({
+          code,
+          watchModel: WATCH_MODEL,
+          bpm: bpm != null ? Math.round(bpm) : null,
+          timestamp: Date.now(),
+        }),
+        success(res) {
+          try {
+            const parsed =
+              typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
+            if (res.code >= 200 && res.code < 300) {
+              resolve(parsed);
+            } else {
+              reject(new Error((parsed && parsed.error) || `HTTP ${res.code}`));
+            }
+          } catch (err) {
+            reject(err);
           }
-        } catch (err) {
-          reject(err);
-        }
-      },
-      fail(err, codeNum) {
-        reject(new Error(`网络错误 (${codeNum}): ${err}`));
-      },
-    });
+        },
+        fail(err, codeNum) {
+          reject(new Error(`网络错误 (${codeNum}): ${err}`));
+        },
+      });
+    } catch (err) {
+      reject(err instanceof Error ? err : new Error(String(err)));
+    }
   });
 }

@@ -15,3 +15,7 @@ release
 ios/App/Pods
 ios/App/build
 coverage
+watch-blueos/node_modules
+watch-blueos/build
+watch-blueos/dist
+watch-blueos/.cache

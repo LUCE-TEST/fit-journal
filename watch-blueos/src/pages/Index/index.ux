@@ -169,10 +169,10 @@
 </style>
 
 <script>
-import router from '@blueos.router';
+import router from '@blueos.app.appmanager.router';
 import health from '@blueos.health.health';
-import vibrator from '@blueos.hardware.vibrator';
-import brightness from '@blueos.hardware.brightness';
+import vibrator from '@blueos.hardware.vibrator.vibrator';
+import brightness from '@blueos.hardware.display.brightness';
 import {
   TARGET_HR_MAX,
   TARGET_HR_MIN,
@@ -217,7 +217,49 @@ export default {
   onDestroy() {
     this.teardownTimers();
     this.stopHealthSubscription();
-    brightness.setKeepScreenOn({ keepScreenOn: false });
+    this.setKeepScreenOnSafe(false);
+  },
+
+  setKeepScreenOnSafe(keepOn) {
+    try {
+      if (brightness && typeof brightness.setKeepScreenOn === 'function') {
+        brightness.setKeepScreenOn({ keepScreenOn: !!keepOn });
+      }
+    } catch (_err) {
+      // 忽略模拟器不支持常亮接口的异常
+    }
+  },
+
+  vibrateSafe(mode) {
+    try {
+      if (vibrator && typeof vibrator.vibrate === 'function') {
+        vibrator.vibrate({ mode: mode || 'short' });
+      }
+    } catch (_err) {
+      // 忽略模拟器不支持震动接口的异常
+    }
+  },
+
+  extractHeartRateValue(payload) {
+    if (payload == null) return null;
+    if (Array.isArray(payload)) {
+      const first = payload[0];
+      if (!first) return null;
+      if (first.data && first.data.value != null) {
+        return Math.round(Number(first.data.value));
+      }
+      if (first.value != null) {
+        return Math.round(Number(first.value));
+      }
+      return null;
+    }
+    if (payload.data && payload.data.value != null) {
+      return Math.round(Number(payload.data.value));
+    }
+    if (payload.value != null) {
+      return Math.round(Number(payload.value));
+    }
+    return null;
   },
 
   async bootstrap() {
@@ -236,50 +278,68 @@ export default {
 
   startHealthSubscription() {
     try {
-      health.subscribeSample({
-        dataType: health.DATA_TYPES.HEART_RATE,
-        callback: (sample) => {
-          const val = sample && sample.value != null ? Math.round(Number(sample.value)) : null;
-          if (val && val >= 30 && val <= 240) {
-            this.onHeartRateSample(val);
-          }
-        },
-        fail: () => {
-          // 回退到轮询最近心率
-          this.pollRecentHeartRate();
-        },
-      });
-    } catch {
+      if (!health || !health.DATA_TYPES || !health.DATA_TYPES.HEART_RATE) {
+        return;
+      }
+      if (typeof health.subscribeSample === 'function') {
+        health.subscribeSample({
+          dataType: health.DATA_TYPES.HEART_RATE,
+          callback: (sample) => {
+            const val = this.extractHeartRateValue(sample);
+            if (val !== null && val >= 30 && val <= 240) {
+              this.onHeartRateSample(val);
+            }
+          },
+          fail: () => {
+            // 回退到轮询最近心率
+            this.pollRecentHeartRate();
+          },
+        });
+      } else {
+        this.pollRecentHeartRate();
+      }
+    } catch (_err) {
       this.pollRecentHeartRate();
     }
   },
 
   pollRecentHeartRate() {
     try {
+      if (
+        !health ||
+        !health.DATA_TYPES ||
+        !health.DATA_TYPES.HEART_RATE ||
+        typeof health.getRecentSamples !== 'function'
+      ) {
+        return;
+      }
       health.getRecentSamples({
-        dataTypes: [health.DATA_TYPES.HEART_RATE],
+        dataType: [health.DATA_TYPES.HEART_RATE],
         success: (res) => {
-          if (Array.isArray(res) && res[0] && res[0].data && res[0].data.value != null) {
-            const val = Math.round(Number(res[0].data.value));
-            if (val >= 30 && val <= 240) {
-              this.onHeartRateSample(val);
-            }
+          const val = this.extractHeartRateValue(res);
+          if (val !== null && val >= 30 && val <= 240) {
+            this.onHeartRateSample(val);
           }
         },
       });
-    } catch {
+    } catch (_err) {
       // 忽略模拟器不支持光学传感器的异常
     }
   },
 
   stopHealthSubscription() {
     try {
-      if (typeof health.unsubscribeSample === 'function') {
+      if (
+        health &&
+        health.DATA_TYPES &&
+        health.DATA_TYPES.HEART_RATE &&
+        typeof health.unsubscribeSample === 'function'
+      ) {
         health.unsubscribeSample({
           dataType: health.DATA_TYPES.HEART_RATE,
         });
       }
-    } catch {
+    } catch (_err) {
       // 忽略
     }
   },
@@ -301,7 +361,7 @@ export default {
       const now = Date.now();
       if (this.timerState.status === 'running' && now - this.lastHighBuzzMs > 20000) {
         this.lastHighBuzzMs = now;
-        vibrator.vibrate({ mode: 'short' });
+        this.vibrateSafe('short');
       }
     }
   },
@@ -343,17 +403,17 @@ export default {
         this.timerState = res.timerState;
         if (this.timerState.status === 'running') {
           this.completionBuzzed = false;
-          brightness.setKeepScreenOn({ keepScreenOn: true });
+          this.setKeepScreenOnSafe(true);
         } else {
           if (prevStatus === 'running' && this.timerState.accumulatedMs >= this.timerState.goalSeconds * 1000 && !this.completionBuzzed) {
             this.completionBuzzed = true;
-            vibrator.vibrate({ mode: 'long' });
+            this.vibrateSafe('long');
           }
-          brightness.setKeepScreenOn({ keepScreenOn: false });
+          this.setKeepScreenOnSafe(false);
         }
         this.updateDialClock();
       }
-    } catch {
+    } catch (_err) {
       this.connected = false;
     }
   },
@@ -379,7 +439,7 @@ export default {
             : '准备爬楼梯';
       if (st.status === 'running' && rem === 0 && !this.completionBuzzed) {
         this.completionBuzzed = true;
-        vibrator.vibrate({ mode: 'long' });
+        this.vibrateSafe('long');
       }
     } else {
       this.displayClock = formatClock(elapsedSecs);
