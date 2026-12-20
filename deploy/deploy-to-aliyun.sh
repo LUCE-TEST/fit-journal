@@ -6,6 +6,11 @@ SERVER_USER="${2:-root}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 ARCHIVE="/tmp/fit-journal-release.tar.gz"
+SSH_KEY="$HOME/.ssh/id_ed25519_fitjournal_aliyun"
+SSH_OPTS=(-o StrictHostKeyChecking=accept-new)
+if [ -f "${SSH_KEY}" ]; then
+  SSH_OPTS+=(-i "${SSH_KEY}")
+fi
 
 echo "==> [1/4] 本地构建前端静态产物 (dist/)..."
 cd "${PROJECT_DIR}"
@@ -22,11 +27,11 @@ if [ -f "${PROJECT_DIR}/release/version.json" ]; then
 fi
 COPYFILE_DISABLE=1 tar -czf "${ARCHIVE}" "${INCLUDE_PATHS[@]}"
 
-echo "==> [3/4] 上传安装包到阿里云 ${SERVER_USER}@${SERVER_IP}（按提示输入服务器密码）..."
-scp -o StrictHostKeyChecking=accept-new "${ARCHIVE}" "${SERVER_USER}@${SERVER_IP}:/tmp/fit-journal-release.tar.gz"
+echo "==> [3/4] 上传安装包到阿里云 ${SERVER_USER}@${SERVER_IP}（如未配置免密将提示输入服务器密码）..."
+scp "${SSH_OPTS[@]}" "${ARCHIVE}" "${SERVER_USER}@${SERVER_IP}:/tmp/fit-journal-release.tar.gz"
 
-echo "==> [4/4] 在服务器解压并启动服务（按提示输入服务器密码）..."
-ssh -o StrictHostKeyChecking=accept-new "${SERVER_USER}@${SERVER_IP}" bash -s <<'REMOTE'
+echo "==> [4/4] 在服务器解压并启动服务..."
+ssh "${SSH_OPTS[@]}" "${SERVER_USER}@${SERVER_IP}" bash -s <<'REMOTE'
 set -euo pipefail
 mkdir -p /opt/fit-journal
 tar -xzf /tmp/fit-journal-release.tar.gz -C /opt/fit-journal
