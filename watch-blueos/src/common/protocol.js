@@ -5,7 +5,14 @@ export const SERVER_BASE_URL = 'http://60.205.57.113';
 export const WATCH_MODEL = 'vivo WATCH GT 2';
 export const TARGET_HR_MIN = 110;
 export const TARGET_HR_MAX = 150;
+export const HR_ALERT_COOLDOWN_MS = 15000;
 export const PAIR_CODE_STORAGE_KEY = 'fitjournal_pair_code';
+
+export function classifyHeartRate(bpm) {
+  if (bpm < TARGET_HR_MIN) return 'low';
+  if (bpm > TARGET_HR_MAX) return 'high';
+  return 'in_range';
+}
 
 export function formatClock(totalSeconds) {
   const safe = Math.max(0, Math.floor(totalSeconds));

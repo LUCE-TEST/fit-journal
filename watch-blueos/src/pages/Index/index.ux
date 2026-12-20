@@ -16,15 +16,18 @@
       <text class="sync-sub">{{ syncHint }}</text>
     </div>
 
-    <!-- 底部心率监测卡片（@blueos.health.health 实时采样并回传手机） -->
-    <div class="hr-card" style="border-color: {{ hrBorderColor }};">
+    <!-- 底部心率监测卡片（@blueos.health.health 实时采样并回传手机，点击切换常开锁定） -->
+    <div class="hr-card" style="border-color: {{ hrBorderColor }};" onclick="toggleHrGuardMode">
       <div class="hr-top">
-        <text class="hr-title">实时心率 · 目标 110~150</text>
+        <text class="hr-title">心率锁定 110~150</text>
         <text class="hr-zone" style="color: {{ hrColor }};">{{ hrZoneText }}</text>
       </div>
       <div class="hr-value-row">
-        <text class="hr-bpm" style="color: {{ hrColor }};">{{ currentBpm !== null ? currentBpm : '--' }}</text>
-        <text class="hr-unit">BPM</text>
+        <div class="hr-bpm-group">
+          <text class="hr-bpm" style="color: {{ hrColor }};">{{ currentBpm !== null ? currentBpm : '--' }}</text>
+          <text class="hr-unit">BPM</text>
+        </div>
+        <text class="hr-guard-badge" style="color: {{ (timerState.status === 'running' || hrGuardAlwaysOn) ? '#8FC092' : '#A4998D' }};">{{ timerState.status === 'running' ? '震动监测中' : hrGuardAlwaysOn ? '常开震动锁定' : '运动自动震动' }}</text>
       </div>
     </div>
 
@@ -131,8 +134,22 @@
 
 .hr-value-row {
   flex-direction: row;
+  justify-content: space-between;
   align-items: flex-end;
   margin-top: 6px;
+}
+
+.hr-bpm-group {
+  flex-direction: row;
+  align-items: flex-end;
+}
+
+.hr-guard-badge {
+  font-size: 16px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background-color: #2A2520;
+  margin-bottom: 8px;
 }
 
 .hr-bpm {
@@ -174,8 +191,8 @@ import health from '@blueos.health.health';
 import vibrator from '@blueos.hardware.vibrator.vibrator';
 import brightness from '@blueos.hardware.display.brightness';
 import {
-  TARGET_HR_MAX,
-  TARGET_HR_MIN,
+  HR_ALERT_COOLDOWN_MS,
+  classifyHeartRate,
   formatClock,
   loadPairCode,
   sendWatchHeartbeat,
@@ -203,7 +220,9 @@ export default {
       hrBorderColor: '#352F29',
       tickId: null,
       syncId: null,
-      lastHighBuzzMs: 0,
+      hrGuardAlwaysOn: false,
+      lastHrAlertMs: 0,
+      lastHrZone: 'idle',
       completionBuzzed: false,
     };
   },
@@ -236,13 +255,49 @@ export default {
     }
   },
 
-  vibrateSafe(mode) {
+  vibratePattern(kind) {
+    const patterns = {
+      low: { duration: 180, interval: 100, count: 1, fallback: 'short' },
+      high: { duration: 240, interval: 140, count: 2, fallback: 'long' },
+      finish: { duration: 400, interval: 200, count: 3, fallback: 'long' },
+      tap: { duration: 120, interval: 60, count: 1, fallback: 'short' },
+    };
+    const cfg = patterns[kind] || patterns.tap;
+    const fallbackVibrate = () => {
+      try {
+        if (vibrator && typeof vibrator.vibrate === 'function') {
+          vibrator.vibrate({ mode: cfg.fallback });
+        }
+      } catch (_err) {
+        // 忽略模拟器不支持震动接口的异常
+      }
+    };
     try {
-      if (vibrator && typeof vibrator.vibrate === 'function') {
-        vibrator.vibrate({ mode: mode || 'short' });
+      if (vibrator && typeof vibrator.start === 'function') {
+        vibrator.start({
+          priority: 1,
+          duration: cfg.duration,
+          interval: cfg.interval,
+          count: cfg.count,
+          fail: () => {
+            fallbackVibrate();
+          },
+        });
+      } else {
+        fallbackVibrate();
       }
     } catch (_err) {
-      // 忽略模拟器不支持震动接口的异常
+      fallbackVibrate();
+    }
+  },
+
+  toggleHrGuardMode() {
+    this.hrGuardAlwaysOn = !this.hrGuardAlwaysOn;
+    this.lastHrAlertMs = 0;
+    this.lastHrZone = 'idle';
+    this.vibratePattern('tap');
+    if (this.currentBpm !== null) {
+      this.onHeartRateSample(this.currentBpm);
     }
   },
 
@@ -352,22 +407,31 @@ export default {
 
   onHeartRateSample(bpm) {
     this.currentBpm = bpm;
-    if (bpm < TARGET_HR_MIN) {
-      this.hrZoneText = '热身偏低';
+    const zone = classifyHeartRate(bpm);
+    if (zone === 'low') {
+      this.hrZoneText = '低于110 · 请加快';
       this.hrColor = '#D99E4E';
       this.hrBorderColor = '#735326';
-    } else if (bpm <= TARGET_HR_MAX) {
-      this.hrZoneText = '110~150 燃脂中';
+    } else if (zone === 'in_range') {
+      this.hrZoneText = '110~150 锁定区间';
       this.hrColor = '#8FC092';
       this.hrBorderColor = '#466948';
+      this.lastHrAlertMs = 0;
+      this.lastHrZone = 'in_range';
+      return;
     } else {
-      this.hrZoneText = '超过150·请减速';
+      this.hrZoneText = '高于150 · 请减速';
       this.hrColor = '#E0755B';
       this.hrBorderColor = '#9E4532';
+    }
+
+    const shouldAlert = this.timerState.status === 'running' || this.hrGuardAlwaysOn;
+    if (shouldAlert) {
       const now = Date.now();
-      if (this.timerState.status === 'running' && now - this.lastHighBuzzMs > 20000) {
-        this.lastHighBuzzMs = now;
-        this.vibrateSafe('short');
+      if (this.lastHrZone !== zone || now - this.lastHrAlertMs >= HR_ALERT_COOLDOWN_MS) {
+        this.lastHrAlertMs = now;
+        this.lastHrZone = zone;
+        this.vibratePattern(zone);
       }
     }
   },
@@ -378,8 +442,8 @@ export default {
       this.updateDialClock();
     }, 500);
     this.syncId = setInterval(() => {
+      this.pollRecentHeartRate();
       if (this.pairCode) {
-        this.pollRecentHeartRate();
         this.syncWithPhone();
       }
     }, 2000);
@@ -413,7 +477,7 @@ export default {
         } else {
           if (prevStatus === 'running' && this.timerState.accumulatedMs >= this.timerState.goalSeconds * 1000 && !this.completionBuzzed) {
             this.completionBuzzed = true;
-            this.vibrateSafe('long');
+            this.vibratePattern('finish');
           }
           this.setKeepScreenOnSafe(false);
         }
@@ -445,7 +509,7 @@ export default {
             : '准备爬楼梯';
       if (st.status === 'running' && rem === 0 && !this.completionBuzzed) {
         this.completionBuzzed = true;
-        this.vibrateSafe('long');
+        this.vibratePattern('finish');
       }
     } else {
       this.displayClock = formatClock(elapsedSecs);
