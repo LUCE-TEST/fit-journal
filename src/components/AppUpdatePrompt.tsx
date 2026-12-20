@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, ExternalLink, Sparkles } from 'lucide-react';
 import {
   formatApkSize,
@@ -28,28 +28,36 @@ export const AppUpdatePrompt: React.FC<AppUpdatePromptProps> = ({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const activeResult = externalResult ?? autoResult;
+  const lastCheckMsRef = useRef(0);
+
+  const runSilentCheck = useCallback(async () => {
+    if (!isNativeAndroidApp()) return;
+    const now = Date.now();
+    if (now - lastCheckMsRef.current < 2 * 60 * 1000) return;
+    lastCheckMsRef.current = now;
+    try {
+      const res = await checkForAppUpdate();
+      if (res.hasUpdate && !isUpdateSnoozed(res.remote.versionCode)) {
+        setAutoResult(res);
+      }
+    } catch {
+      // 静默忽略后台自动检查异常
+    }
+  }, []);
 
   useEffect(() => {
     if (!isNativeAndroidApp()) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await checkForAppUpdate();
-        if (
-          !cancelled &&
-          res.hasUpdate &&
-          !isUpdateSnoozed(res.remote.versionCode)
-        ) {
-          setAutoResult(res);
-        }
-      } catch {
-        // 静默忽略后台自动检查异常
+    void runSilentCheck();
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void runSilentCheck();
       }
-    })();
-    return () => {
-      cancelled = true;
     };
-  }, []);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [runSilentCheck]);
 
   if (!activeResult) return null;
 

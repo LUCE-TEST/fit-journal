@@ -53,14 +53,14 @@ const MIME_TYPES = {
 };
 
 const DEFAULT_APP_VERSION = {
-  versionCode: 4,
-  versionName: '1.1.2',
+  versionCode: 5,
+  versionName: '1.1.3',
   minSupportedCode: 1,
   releasedAt: '2026-12-21',
   changelog: [
-    '「记一笔」选择食物后自动按今日剩余营养计算「还要吃多少」并实时显示吃完后剩/超',
+    '优化「记一笔」自动填入剩余可吃重量，并在输入框旁支持一键恢复剩余值',
+    '食物库与饮食页入口统一自动计算剩余份量，切回前台自动检查新版更新',
     '修复安卓 15 / vivo 手机顶部状态栏与页面标题重叠问题',
-    '新增安卓客户端检查更新与内建 DownloadManager 下载安装',
     '手表端新增 110~150 BPM 双向心率锁定与区分震动提醒',
   ],
 };

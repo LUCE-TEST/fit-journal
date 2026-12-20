@@ -8,6 +8,7 @@ import {
   type RemainingBudget,
 } from '../../lib/diet/mealRecommendation';
 import { calculateSteamedRice, isRawRiceFood } from '../../lib/diet/riceFormula';
+import { calculateMacroTargets } from '../../lib/formula/evaluator';
 import { useApp } from '../../store/AppContext';
 import {
   BASIS_LABELS,
@@ -37,7 +38,10 @@ export const AddMealModal: React.FC<AddMealModalProps> = ({
 }) => {
   const {
     foods,
+    profile,
     activeFormula,
+    mealLogs,
+    weightLogs,
     addMealLog,
     startAddFoodFromMealDraft,
   } = useApp();
@@ -47,13 +51,45 @@ export const AddMealModal: React.FC<AddMealModalProps> = ({
   const [amountInput, setAmountInput] = useState('100');
   const [saving, setSaving] = useState(false);
   const amountInputRef = useRef<HTMLInputElement>(null);
+  const wasOpenRef = useRef(false);
+
+  const effectiveRemainingBudget = useMemo<RemainingBudget>(() => {
+    if (remainingBudget) return remainingBudget;
+    const exactWeight = weightLogs.find((w) => w.logDate === logDate);
+    const weightForDate = exactWeight ? exactWeight.weightKg : profile.currentWeightKg;
+    let targets = { carbsG: 130, proteinG: 117, fatG: 46, caloriesKcal: 1402 };
+    if (activeFormula) {
+      try {
+        targets = calculateMacroTargets(activeFormula, weightForDate);
+      } catch {
+        // 忽略非法公式并回退默认值
+      }
+    }
+    const consumed = mealLogs
+      .filter((m) => m.logDate === logDate)
+      .reduce(
+        (acc, m) => ({
+          caloriesKcal: acc.caloriesKcal + m.caloriesKcal,
+          carbsG: Math.round((acc.carbsG + m.carbsG) * 10) / 10,
+          proteinG: Math.round((acc.proteinG + m.proteinG) * 10) / 10,
+          fatG: Math.round((acc.fatG + m.fatG) * 10) / 10,
+        }),
+        { caloriesKcal: 0, carbsG: 0, proteinG: 0, fatG: 0 }
+      );
+    return {
+      caloriesKcal: Math.round(targets.caloriesKcal - consumed.caloriesKcal),
+      carbsG: Math.round((targets.carbsG - consumed.carbsG) * 10) / 10,
+      proteinG: Math.round((targets.proteinG - consumed.proteinG) * 10) / 10,
+      fatG: Math.round((targets.fatG - consumed.fatG) * 10) / 10,
+    };
+  }, [activeFormula, logDate, mealLogs, profile.currentWeightKg, remainingBudget, weightLogs]);
 
   React.useEffect(() => {
-    if (open) {
+    if (open && !wasOpenRef.current) {
       setMealType(initialMealType);
       setSelectedFood(initialFood);
-      if (initialFood && remainingBudget) {
-        const rec = recommendMealPortion(initialFood, remainingBudget);
+      if (initialFood) {
+        const rec = recommendMealPortion(initialFood, effectiveRemainingBudget);
         setAmountInput(
           rec.recommendedValue > 0
             ? String(rec.recommendedValue)
@@ -62,11 +98,12 @@ export const AddMealModal: React.FC<AddMealModalProps> = ({
               : '100'
         );
       } else {
-        setAmountInput(initialFood?.basisType === 'per_serving' ? '1' : '100');
+        setAmountInput('100');
       }
       setSearch(initialSearch);
     }
-  }, [open, initialMealType, initialFood, initialSearch, remainingBudget]);
+    wasOpenRef.current = open;
+  }, [open, initialMealType, initialFood, initialSearch, effectiveRemainingBudget]);
 
   const filteredFoods = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -96,29 +133,24 @@ export const AddMealModal: React.FC<AddMealModalProps> = ({
   }, [ratio, selectedFood]);
 
   const recommendation = useMemo(() => {
-    if (!selectedFood || !remainingBudget) return null;
-    return recommendMealPortion(selectedFood, remainingBudget);
-  }, [remainingBudget, selectedFood]);
+    if (!selectedFood) return null;
+    return recommendMealPortion(selectedFood, effectiveRemainingBudget);
+  }, [effectiveRemainingBudget, selectedFood]);
 
   const remainingAfter = useMemo(() => {
-    if (!remainingBudget) return null;
-    return computeRemainingAfterMeal(remainingBudget, calculated);
-  }, [calculated, remainingBudget]);
+    return computeRemainingAfterMeal(effectiveRemainingBudget, calculated);
+  }, [calculated, effectiveRemainingBudget]);
 
   const handleSelectFood = (food: FoodItem) => {
     setSelectedFood(food);
-    if (remainingBudget) {
-      const rec = recommendMealPortion(food, remainingBudget);
-      setAmountInput(
-        rec.recommendedValue > 0
-          ? String(rec.recommendedValue)
-          : food.basisType === 'per_serving'
-            ? '1'
-            : '100'
-      );
-    } else {
-      setAmountInput(food.basisType === 'per_serving' ? '1' : '100');
-    }
+    const rec = recommendMealPortion(food, effectiveRemainingBudget);
+    setAmountInput(
+      rec.recommendedValue > 0
+        ? String(rec.recommendedValue)
+        : food.basisType === 'per_serving'
+          ? '1'
+          : '100'
+    );
     window.requestAnimationFrame(() => {
       amountInputRef.current?.focus();
       amountInputRef.current?.select();
@@ -259,9 +291,7 @@ export const AddMealModal: React.FC<AddMealModalProps> = ({
                 </div>
               ) : (
                 filteredFoods.map((food) => {
-                  const rec = remainingBudget
-                    ? recommendMealPortion(food, remainingBudget)
-                    : null;
+                  const rec = recommendMealPortion(food, effectiveRemainingBudget);
                   return (
                     <button
                       key={food.id}
@@ -382,16 +412,35 @@ export const AddMealModal: React.FC<AddMealModalProps> = ({
 
             {/* 份量输入独占一行，4 个预设等宽排在下一行（彻底消除 320–430px 截断） */}
             <div className="space-y-2.5">
-              <label
-                htmlFor="meal-amount-input"
-                className="block text-[13px] font-medium text-[#655E55]"
-              >
-                {selectedFood.basisType === 'per_serving'
-                  ? '食用份数'
-                  : selectedFood.basisType === 'per_100ml'
-                    ? '饮用体积'
-                    : '食用重量'}
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="meal-amount-input"
+                  className="text-[13px] font-medium text-[#655E55]"
+                >
+                  {selectedFood.basisType === 'per_serving'
+                    ? '食用份数'
+                    : selectedFood.basisType === 'per_100ml'
+                      ? '饮用体积'
+                      : '食用重量'}
+                </label>
+                {recommendation && !recommendation.alreadyMet && (
+                  Number(amountInput) === recommendation.recommendedValue ? (
+                    <span className="text-xs font-medium tabular-nums text-[#3F5D41]">
+                      已填入剩余可吃 {recommendation.recommendedValue} {unitLabel}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAmountInput(String(recommendation.recommendedValue))
+                      }
+                      className="rounded-lg bg-[#EEF4EE] px-2 py-0.5 text-xs font-medium tabular-nums text-[#3F5D41] hover:bg-[#DFEBE0]"
+                    >
+                      恢复剩余 {recommendation.recommendedValue} {unitLabel}
+                    </button>
+                  )
+                )}
+              </div>
 
               <div className="relative">
                 <input
@@ -402,6 +451,11 @@ export const AddMealModal: React.FC<AddMealModalProps> = ({
                   step="any"
                   min="0.1"
                   required
+                  placeholder={
+                    recommendation && !recommendation.alreadyMet
+                      ? `剩余可吃 ${recommendation.recommendedValue} ${unitLabel}`
+                      : undefined
+                  }
                   value={amountInput}
                   onChange={(e) => setAmountInput(e.target.value)}
                   className="min-h-[48px] w-full rounded-xl border border-[#E8E0D5] bg-[#F8F5F0] py-2.5 pl-4 pr-12 text-lg font-semibold tabular-nums text-[#2D2823] outline-none focus:border-[#5C7C5E]"
