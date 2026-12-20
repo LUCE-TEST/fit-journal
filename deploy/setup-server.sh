@@ -41,8 +41,11 @@ fi
 NODE_BIN="$(command -v node)"
 
 echo "==> [2/5] 初始化持久化数据目录 ${DATA_DIR}..."
-mkdir -p "${DATA_DIR}/backups"
+mkdir -p "${DATA_DIR}/backups" "${DATA_DIR}/releases"
 chmod 750 "${DATA_DIR}"
+if [ -d "${APP_DIR}/release" ]; then
+  cp -f "${APP_DIR}/release/"* "${DATA_DIR}/releases/" 2>/dev/null || true
+fi
 
 echo "==> [3/5] 写入 systemd 服务 /etc/systemd/system/${SERVICE_NAME}.service..."
 cat > "/etc/systemd/system/${SERVICE_NAME}.service" <<EOF
@@ -56,6 +59,7 @@ WorkingDirectory=${APP_DIR}
 Environment=PORT=80
 Environment=DATA_DIR=${DATA_DIR}
 Environment=DIST_DIR=${APP_DIR}/dist
+Environment=RELEASES_DIR=${DATA_DIR}/releases
 EnvironmentFile=-${DATA_DIR}/vision.env
 ExecStart=${NODE_BIN} ${APP_DIR}/server/index.mjs
 Restart=always

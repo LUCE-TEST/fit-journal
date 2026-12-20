@@ -552,4 +552,68 @@ describe('Self-Hosted SQLite Backend Integration', () => {
 
     await srv.close();
   });
+
+  it('serves /api/app/version, /downloads/*.apk (with traversal protection), and /download page', async () => {
+    const dataDir = makeTempDir();
+    const distDir = makeTempDir();
+    const releasesDir = makeTempDir();
+
+    fs.writeFileSync(
+      path.join(distDir, 'download.html'),
+      '<!doctype html><html><body>download page</body></html>',
+      'utf8'
+    );
+    const fakeApk = Buffer.from('FAKE-APK-BINARY-PAYLOAD-123456');
+    fs.writeFileSync(path.join(releasesDir, 'fit-journal-latest.apk'), fakeApk);
+    fs.writeFileSync(
+      path.join(releasesDir, 'version.json'),
+      JSON.stringify({
+        versionCode: 2,
+        versionName: '1.1.0',
+        releasedAt: '2026-12-21',
+        changelog: ['新增版本更新提示'],
+      }),
+      'utf8'
+    );
+
+    const srv = createFitJournalServer({ dataDir, distDir, releasesDir });
+    await new Promise<void>((resolve) => {
+      srv.server.listen(0, '127.0.0.1', () => resolve());
+    });
+    const addr = srv.server.address() as AddressInfo;
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    try {
+      const verRes = await api(baseUrl, '/api/app/version');
+      expect(verRes.status).toBe(200);
+      expect(verRes.json.versionCode).toBe(2);
+      expect(verRes.json.versionName).toBe('1.1.0');
+      expect(verRes.json.apkAvailable).toBe(true);
+      expect(verRes.json.sizeBytes).toBe(fakeApk.length);
+
+      const headRes = await fetch(`${baseUrl}/downloads/fit-journal-latest.apk`, {
+        method: 'HEAD',
+      });
+      expect(headRes.status).toBe(200);
+      expect(headRes.headers.get('content-type')).toBe(
+        'application/vnd.android.package-archive'
+      );
+      expect(Number(headRes.headers.get('content-length'))).toBe(fakeApk.length);
+
+      const dlRes = await fetch(`${baseUrl}/downloads/fit-journal-latest.apk`);
+      expect(dlRes.status).toBe(200);
+      const buf = Buffer.from(await dlRes.arrayBuffer());
+      expect(buf.equals(fakeApk)).toBe(true);
+
+      const traversalRes = await fetch(`${baseUrl}/downloads/..%2Fsecret.apk`);
+      expect(traversalRes.status).toBe(400);
+
+      const pageRes = await fetch(`${baseUrl}/download`);
+      expect(pageRes.status).toBe(200);
+      expect(pageRes.headers.get('content-type')).toContain('text/html');
+      expect(await pageRes.text()).toContain('download page');
+    } finally {
+      await srv.close();
+    }
+  });
 });

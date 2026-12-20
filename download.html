@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#F8F5F0" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <title>下载轻步健身 · FitJournal 安卓版</title>
+  </head>
+  <body class="min-h-screen bg-[#F8F5F0] text-[#2D2823] antialiased">
+    <!-- 微信/QQ 内置浏览器引导横幅 -->
+    <div
+      id="inapp-banner"
+      class="hidden border-b border-[#D99E4E]/35 bg-[#FDF4E7] px-4 py-3 text-center text-[13px] font-medium text-[#7A4E16]"
+    >
+      微信 / QQ 内无法直接下载 APK，请点击右上角 <strong>⋯</strong> → 选择「<strong>在浏览器打开</strong>」后点击下载。
+    </div>
+
+    <main class="mx-auto flex min-h-screen max-w-[920px] flex-col justify-center px-4 py-8 sm:px-6 lg:py-12">
+      <div class="grid gap-6 lg:grid-cols-[1.25fr_0.75fr] lg:items-start">
+        <!-- 左侧主下载卡片 -->
+        <section class="rounded-[28px] border border-[#E8E0D5] bg-white p-6 shadow-xs sm:p-8">
+          <div class="flex items-center gap-4">
+            <div class="flex h-16 w-16 shrink-0 items-center justify-center rounded-[20px] bg-[#5C7C5E] text-white shadow-sm">
+              <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" class="h-10 w-10">
+                <path
+                  d="M12 48H24V36H36V24H48V16H52"
+                  stroke="currentColor"
+                  stroke-width="6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+                <circle cx="49" cy="16" r="5" fill="#E5B068" />
+              </svg>
+            </div>
+            <div>
+              <h1 class="text-2xl font-bold tracking-tight text-[#2D2823]">
+                轻步健身 · FitJournal
+              </h1>
+              <p class="mt-1 text-sm text-[#655E55]">
+                安卓客户端 · 支持 vivo 手机与 WATCH GT 2 手表联动
+              </p>
+            </div>
+          </div>
+
+          <!-- 实时版本元信息 -->
+          <div class="mt-6 flex flex-wrap items-center gap-2 text-xs">
+            <span
+              id="version-badge"
+              class="inline-flex items-center rounded-full bg-[#EEF4EE] px-3 py-1 font-semibold text-[#3F5D41] ring-1 ring-[#5C7C5E]/20"
+            >
+              版本加载中...
+            </span>
+            <span
+              id="size-badge"
+              class="inline-flex items-center rounded-full bg-[#F3EDE4] px-3 py-1 font-medium text-[#655E55] tabular-nums"
+            >
+              计算大小中...
+            </span>
+            <span
+              id="date-badge"
+              class="inline-flex items-center rounded-full bg-[#F3EDE4] px-3 py-1 font-medium text-[#655E55] tabular-nums"
+            >
+              发布日期 --
+            </span>
+          </div>
+
+          <!-- 下载状态与操作按钮 -->
+          <div class="mt-6 flex flex-col gap-3 sm:flex-row">
+            <a
+              id="download-btn"
+              href="/downloads/fit-journal-latest.apk"
+              class="inline-flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-2xl bg-[#5C7C5E] px-6 py-3 text-[15px] font-semibold text-white shadow-xs transition hover:bg-[#4E6B50] active:scale-[0.99]"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-5 w-5">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              <span id="download-btn-label">立即下载安卓安装包 (.apk)</span>
+            </a>
+
+            <a
+              href="/"
+              class="inline-flex min-h-[52px] items-center justify-center rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0] px-5 py-3 text-sm font-medium text-[#2D2823] transition hover:bg-[#F3EDE4]"
+            >
+              直接打开网页版
+            </a>
+          </div>
+
+          <p
+            id="availability-note"
+            class="mt-3 hidden rounded-xl bg-[#FDF2EE] px-3.5 py-2.5 text-xs font-medium text-[#98422B]"
+          >
+            服务器暂未上传安装包，请稍后再试或直接使用网页版。
+          </p>
+
+          <!-- 更新日志 -->
+          <div class="mt-7 border-t border-[#E8E0D5] pt-5">
+            <h2 class="text-sm font-semibold text-[#2D2823]">本版本更新内容</h2>
+            <ul
+              id="changelog-list"
+              class="mt-3 space-y-2 text-sm leading-relaxed text-[#655E55]"
+            >
+              <li class="flex items-start gap-2">
+                <span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#5C7C5E]"></span>
+                <span>正在获取最新版本说明...</span>
+              </li>
+            </ul>
+          </div>
+
+          <!-- 安装说明 -->
+          <div class="mt-7 rounded-2xl border border-[#E8E0D5] bg-[#FAF7F2] p-4">
+            <h2 class="text-sm font-semibold text-[#2D2823]">安卓 / vivo 手机安装 3 步走</h2>
+            <ol class="mt-2.5 space-y-1.5 pl-4 text-xs leading-relaxed text-[#655E55] list-decimal">
+              <li>点击上方「立即下载安卓安装包 (.apk)」，等待下载完成。</li>
+              <li>点击通知栏下载记录打开安装包；若系统提示，请允许当前浏览器「安装未知应用」。</li>
+              <li>安装后打开「轻步健身」，登录同一账号即可自动同步阿里云数据与手表心率。</li>
+            </ol>
+          </div>
+        </section>
+
+        <!-- 右侧二维码卡片 -->
+        <aside class="rounded-[28px] border border-[#E8E0D5] bg-white p-6 text-center shadow-xs">
+          <div class="text-sm font-semibold text-[#2D2823]">手机扫码下载</div>
+          <p class="mt-1 text-xs text-[#655E55]">支持 vivo / 鸿蒙 / 安卓浏览器</p>
+
+          <div class="mx-auto mt-5 flex aspect-square max-w-[216px] items-center justify-center rounded-2xl border border-[#E8E0D5] bg-[#F8F5F0] p-3">
+            <img
+              id="qr-image"
+              alt="轻步健身 APK 下载二维码"
+              class="h-full w-full rounded-xl object-contain"
+            />
+          </div>
+
+          <div
+            id="page-url-text"
+            class="mt-4 break-all rounded-xl bg-[#F3EDE4] px-3 py-2 font-mono text-[11px] text-[#655E55]"
+          ></div>
+
+          <div class="mt-4 space-y-1.5 text-left text-xs text-[#655E55]">
+            <div class="flex items-center gap-2">
+              <span class="h-1.5 w-1.5 rounded-full bg-[#5C7C5E]"></span>
+              <span>覆盖安装不丢失任何饮食与锻炼记录</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="h-1.5 w-1.5 rounded-full bg-[#5C7C5E]"></span>
+              <span>客户端内置检查更新，后续可一键升级</span>
+            </div>
+          </div>
+
+          <div
+            id="sha256-box"
+            class="mt-4 hidden border-t border-[#E8E0D5] pt-3 text-left text-[11px] text-[#8B8278]"
+          >
+            <div class="font-medium text-[#655E55]">SHA-256 校验</div>
+            <div id="sha256-text" class="mt-1 break-all font-mono"></div>
+          </div>
+        </aside>
+      </div>
+    </main>
+
+    <script type="module" src="/src/download/main.ts"></script>
+  </body>
+</html>

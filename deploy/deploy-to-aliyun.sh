@@ -11,9 +11,16 @@ echo "==> [1/4] 本地构建前端静态产物 (dist/)..."
 cd "${PROJECT_DIR}"
 npm run build
 
-echo "==> [2/4] 打包后端、前端与部署脚本..."
+echo "==> [2/4] 打包后端、前端、安装包与部署脚本..."
 rm -f "${ARCHIVE}"
-COPYFILE_DISABLE=1 tar -czf "${ARCHIVE}" dist server deploy/setup-server.sh
+INCLUDE_PATHS=(dist server deploy/setup-server.sh)
+if [ -f "${PROJECT_DIR}/release/fit-journal-latest.apk" ]; then
+  INCLUDE_PATHS+=(release/fit-journal-latest.apk)
+fi
+if [ -f "${PROJECT_DIR}/release/version.json" ]; then
+  INCLUDE_PATHS+=(release/version.json)
+fi
+COPYFILE_DISABLE=1 tar -czf "${ARCHIVE}" "${INCLUDE_PATHS[@]}"
 
 echo "==> [3/4] 上传安装包到阿里云 ${SERVER_USER}@${SERVER_IP}（按提示输入服务器密码）..."
 scp -o StrictHostKeyChecking=accept-new "${ARCHIVE}" "${SERVER_USER}@${SERVER_IP}:/tmp/fit-journal-release.tar.gz"
@@ -32,5 +39,6 @@ echo ""
 echo "=========================================================="
 echo "🎉 部署完成！请确保阿里云安全组已放行 TCP 80 端口。"
 echo "Mac / iPhone / 安卓（含 4G/5G 流量）均可直接访问："
-echo "  👉 http://${SERVER_IP}"
+echo "  👉 应用首页：http://${SERVER_IP}"
+echo "  👉 APK 下载页：http://${SERVER_IP}/download"
 echo "=========================================================="

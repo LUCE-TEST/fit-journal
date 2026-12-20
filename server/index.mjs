@@ -48,7 +48,111 @@ const MIME_TYPES = {
   '.jpg': 'image/jpeg',
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
+  '.apk': 'application/vnd.android.package-archive',
+  '.rpk': 'application/octet-stream',
 };
+
+const DEFAULT_APP_VERSION = {
+  versionCode: 2,
+  versionName: '1.1.0',
+  minSupportedCode: 1,
+  releasedAt: '2026-12-21',
+  changelog: [
+    '新增安卓客户端检查更新与内建 APK 下载安装',
+    '新增专属 APK 下载网页（/download）与手机扫码下载',
+    '手表端新增 110~150 BPM 双向心率锁定与区分震动提醒',
+  ],
+};
+
+function resolveEffectiveReleasesDir(preferredDir) {
+  const candidates = [];
+  if (preferredDir) candidates.push(preferredDir);
+  candidates.push(path.resolve(process.cwd(), 'release'));
+  for (const dir of candidates) {
+    if (
+      dir &&
+      (fs.existsSync(path.join(dir, 'fit-journal-latest.apk')) ||
+        fs.existsSync(path.join(dir, 'version.json')))
+    ) {
+      return dir;
+    }
+  }
+  return preferredDir || path.resolve(process.cwd(), 'release');
+}
+
+function readAppVersionInfo(releasesDir) {
+  const resolvedDir = resolveEffectiveReleasesDir(releasesDir);
+  let meta = { ...DEFAULT_APP_VERSION };
+  const metaPath = path.join(resolvedDir, 'version.json');
+  if (fs.existsSync(metaPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+      if (parsed && typeof parsed === 'object') {
+        meta = { ...meta, ...parsed };
+      }
+    } catch {
+      // 忽略损坏的 version.json，使用默认值
+    }
+  }
+  const apkPath = path.join(resolvedDir, 'fit-journal-latest.apk');
+  const apkAvailable = fs.existsSync(apkPath) && fs.statSync(apkPath).isFile();
+  const sizeBytes = apkAvailable ? fs.statSync(apkPath).size : 0;
+  return {
+    versionCode: Number(meta.versionCode) || DEFAULT_APP_VERSION.versionCode,
+    versionName: String(meta.versionName || DEFAULT_APP_VERSION.versionName),
+    minSupportedCode: Number(meta.minSupportedCode) || 1,
+    releasedAt: String(meta.releasedAt || DEFAULT_APP_VERSION.releasedAt),
+    changelog: Array.isArray(meta.changelog)
+      ? meta.changelog.map((item) => String(item))
+      : DEFAULT_APP_VERSION.changelog,
+    sha256: meta.sha256 ? String(meta.sha256) : undefined,
+    apkAvailable,
+    sizeBytes,
+    downloadUrl: '/downloads/fit-journal-latest.apk',
+    downloadPageUrl: '/download',
+  };
+}
+
+function serveDownloadFile(req, res, releasesDir, rawFilename) {
+  if (!/^[A-Za-z0-9._-]+\.(apk|rpk)$/i.test(rawFilename)) {
+    sendJson(res, 400, { error: '无效的下载文件名' });
+    return;
+  }
+  const resolvedDir = resolveEffectiveReleasesDir(releasesDir);
+  const safeBase = path.resolve(resolvedDir);
+  const target = path.resolve(safeBase, rawFilename);
+  if (!target.startsWith(`${safeBase}${path.sep}`)) {
+    sendJson(res, 403, { error: '禁止访问该路径' });
+    return;
+  }
+  if (!fs.existsSync(target) || !fs.statSync(target).isFile()) {
+    sendJson(res, 404, { error: '安装包暂未发布' });
+    return;
+  }
+
+  const stat = fs.statSync(target);
+  const ext = path.extname(target).toLowerCase();
+  const mime = MIME_TYPES[ext] || 'application/octet-stream';
+  let downloadName = rawFilename;
+  if (rawFilename === 'fit-journal-latest.apk') {
+    const info = readAppVersionInfo(releasesDir);
+    const safeVer = info.versionName.replace(/[^A-Za-z0-9._-]/g, '');
+    downloadName = `fit-journal-v${safeVer || 'latest'}.apk`;
+  }
+
+  res.writeHead(200, {
+    'Content-Type': mime,
+    'Content-Length': stat.size,
+    'Cache-Control': 'no-cache',
+    'Access-Control-Allow-Origin': '*',
+    'Content-Disposition': `attachment; filename="${downloadName}"; filename*=UTF-8''${encodeURIComponent(downloadName)}`,
+  });
+  if (req.method === 'HEAD') {
+    res.end();
+    return;
+  }
+  fs.createReadStream(target).pipe(res);
+}
 
 function sendJson(res, status, data) {
   const body = JSON.stringify(data);
@@ -167,6 +271,7 @@ function resolveVisionConfig(db, userId) {
 export function createFitJournalServer({
   dataDir = path.resolve(process.cwd(), 'data'),
   distDir = path.resolve(process.cwd(), 'dist'),
+  releasesDir = process.env.RELEASES_DIR || path.join(dataDir, 'releases'),
 } = {}) {
   const db = openDatabase(dataDir);
   const jwtSecret = loadOrCreateSecret(dataDir);
@@ -209,6 +314,26 @@ export function createFitJournalServer({
     try {
       if (urlPath === '/api/health' && method === 'GET') {
         sendJson(res, 200, { ok: true, mode: 'selfhosted' });
+        return;
+      }
+
+      if (urlPath === '/api/app/version' && method === 'GET') {
+        sendJson(res, 200, readAppVersionInfo(releasesDir));
+        return;
+      }
+
+      if (
+        urlPath.startsWith('/downloads/') &&
+        (method === 'GET' || method === 'HEAD')
+      ) {
+        let filename = '';
+        try {
+          filename = decodeURIComponent(urlPath.slice('/downloads/'.length));
+        } catch {
+          sendJson(res, 400, { error: '下载路径编码无效' });
+          return;
+        }
+        serveDownloadFile(req, res, releasesDir, filename);
         return;
       }
 
@@ -1276,6 +1401,11 @@ export function createFitJournalServer({
 
       if (urlPath.startsWith('/api/')) {
         sendJson(res, 404, { error: 'API 路径不存在' });
+        return;
+      }
+
+      if (urlPath === '/download' || urlPath === '/download/') {
+        serveStaticFile(res, distDir, '/download.html');
         return;
       }
 

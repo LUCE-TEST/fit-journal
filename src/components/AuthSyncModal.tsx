@@ -1,26 +1,37 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
   Cloud,
   CloudUpload,
   Download,
+  ExternalLink,
   HardDrive,
   LogOut,
   RefreshCw,
+  Smartphone,
   Upload,
 } from 'lucide-react';
+import { BUNDLED_VERSION_NAME } from '../lib/update/versionCheck';
+import {
+  checkForAppUpdate,
+  getInstalledAppVersion,
+  openDownloadPage,
+  type UpdateCheckResult,
+} from '../services/appUpdater';
 import { useApp } from '../store/AppContext';
 import { Modal } from './Modal';
 
 interface AuthSyncModalProps {
   open: boolean;
   onClose: () => void;
+  onUpdateFound?: (result: UpdateCheckResult) => void;
 }
 
 export const AuthSyncModal: React.FC<AuthSyncModalProps> = ({
   open,
   onClose,
+  onUpdateFound,
 }) => {
   const {
     backendProvider,
@@ -46,7 +57,37 @@ export const AuthSyncModal: React.FC<AuthSyncModalProps> = ({
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [installedVersion, setInstalledVersion] = useState(BUNDLED_VERSION_NAME);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    void getInstalledAppVersion().then((info) => {
+      setInstalledVersion(info.versionName);
+    });
+  }, [open]);
+
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true);
+    try {
+      const result = await checkForAppUpdate();
+      if (result.hasUpdate) {
+        onUpdateFound?.(result);
+      } else if (!result.remote.apkAvailable) {
+        showToast('服务器暂未上传安装包，当前已是最新网页版', 'info');
+      } else {
+        showToast(`当前已是最新版本（v${result.localVersionName}）`);
+      }
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : '检查更新失败，请稍后重试',
+        'error'
+      );
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -292,6 +333,40 @@ export const AuthSyncModal: React.FC<AuthSyncModalProps> = ({
             </button>
           </form>
         )}
+
+        {/* 安卓客户端与版本更新 */}
+        <div className="border-t border-[#E8E0D5] pt-4">
+          <div className="mb-2.5 flex items-center justify-between">
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#655E55]">
+              <Smartphone className="h-3.5 w-3.5 text-[#5C7C5E]" />
+              安卓客户端与版本更新
+            </span>
+            <span className="rounded-full bg-[#EEF4EE] px-2 py-0.5 text-[11px] font-medium text-[#3F5D41] tabular-nums">
+              v{installedVersion}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              disabled={checkingUpdate}
+              onClick={() => void handleCheckUpdate()}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#E8E0D5] bg-[#F8F5F0] py-2.5 text-xs font-medium text-[#2D2823] transition hover:bg-[#F3EDE4] disabled:opacity-60"
+            >
+              <RefreshCw
+                className={`h-4 w-4 text-[#5C7C5E] ${checkingUpdate ? 'animate-spin' : ''}`}
+              />
+              {checkingUpdate ? '检查中...' : '检查更新'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void openDownloadPage()}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#E8E0D5] bg-[#F8F5F0] py-2.5 text-xs font-medium text-[#2D2823] transition hover:bg-[#F3EDE4]"
+            >
+              <ExternalLink className="h-4 w-4 text-[#5C7C5E]" />
+              打开 APK 下载页
+            </button>
+          </div>
+        </div>
 
         {/* JSON 备份工具 */}
         <div className="border-t border-[#E8E0D5] pt-4">

@@ -10,8 +10,10 @@ import {
   Utensils,
 } from 'lucide-react';
 import { useApp, type ActiveTab } from '../store/AppContext';
+import { AppUpdatePrompt } from './AppUpdatePrompt';
 import { AuthSyncModal } from './AuthSyncModal';
 import { BrandMark } from './BrandMark';
+import type { UpdateCheckResult } from '../services/appUpdater';
 
 const NAV_ITEMS: Array<{
   id: ActiveTab;
@@ -39,6 +41,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     dismissToast,
   } = useApp();
   const [syncModalOpen, setSyncModalOpen] = useState(false);
+  const [manualUpdateResult, setManualUpdateResult] =
+    useState<UpdateCheckResult | null>(null);
 
   return (
     <div className="min-h-screen bg-[#F8F5F0] text-[#2D2823]">
@@ -274,6 +278,15 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       <AuthSyncModal
         open={syncModalOpen}
         onClose={() => setSyncModalOpen(false)}
+        onUpdateFound={(result) => {
+          setSyncModalOpen(false);
+          setManualUpdateResult(result);
+        }}
+      />
+
+      <AppUpdatePrompt
+        externalResult={manualUpdateResult}
+        onClearExternal={() => setManualUpdateResult(null)}
       />
     </div>
   );
