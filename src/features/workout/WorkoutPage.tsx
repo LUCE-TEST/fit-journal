@@ -4,6 +4,7 @@ import {
   Activity,
   BellOff,
   BellRing,
+  Bluetooth,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -53,6 +54,12 @@ import {
   type StairTimerState,
   type TimerMode,
 } from '../../lib/workout/timer';
+import {
+  bleHeartRateBridge,
+  shouldTriggerHrZoneAlert,
+  type BleDeviceInfo,
+  type BleHrState,
+} from '../../lib/workout/bleHeartRate';
 import {
   TARGET_HR_MAX,
   TARGET_HR_MIN,
@@ -108,7 +115,22 @@ export const WorkoutPage: React.FC = () => {
   );
   const [copiedPairCode, setCopiedPairCode] = useState(false);
   const [regeneratingCode, setRegeneratingCode] = useState(false);
-  const lastHighHrToastRef = useRef<number>(0);
+  const [bleState, setBleState] = useState<BleHrState>({
+    supported: false,
+    bluetoothEnabled: false,
+    connected: false,
+    connecting: false,
+    scanning: false,
+    deviceName: '',
+    deviceAddress: '',
+    lastDeviceName: '',
+    lastDeviceAddress: '',
+  });
+  const [bleDevices, setBleDevices] = useState<BleDeviceInfo[]>([]);
+  const [bleError, setBleError] = useState<string | null>(null);
+  const [hrGuardAlwaysOn, setHrGuardAlwaysOn] = useState(false);
+  const hrAlertZoneRef = useRef<'low' | 'optimal' | 'high' | 'idle'>('idle');
+  const hrAlertLastMsRef = useRef<number>(0);
 
   const isSelfHostedAuthed = Boolean(backendProvider === 'selfhosted' && user);
   const platform = useMemo(() => detectPlatformInfo(), []);
@@ -132,11 +154,72 @@ export const WorkoutPage: React.FC = () => {
     const unsub = vivoWatchBridge.subscribeNativeHeartRate((sample) => {
       setNativeHrSamples((prev) => [...prev, sample].slice(-60));
     });
+
+    // 初始化 BLE 心率广播直连（0x180D / 0x2A37）
+    void bleHeartRateBridge.getState().then((st) => {
+      if (mounted) setBleState(st);
+    });
+    const unsubBleDevice = bleHeartRateBridge.subscribeDeviceFound((dev) => {
+      setBleDevices((prev) => {
+        const idx = prev.findIndex(
+          (item) => item.address.toUpperCase() === dev.address.toUpperCase()
+        );
+        if (idx >= 0) {
+          const next = [...prev];
+          next[idx] = {
+            ...next[idx],
+            ...dev,
+            hasHrService: next[idx].hasHrService || dev.hasHrService,
+          };
+          return next.sort(
+            (a, b) => Number(b.hasHrService) - Number(a.hasHrService) || b.rssi - a.rssi
+          );
+        }
+        return [...prev, dev].sort(
+          (a, b) => Number(b.hasHrService) - Number(a.hasHrService) || b.rssi - a.rssi
+        );
+      });
+    });
+    const unsubBleHr = bleHeartRateBridge.subscribeHeartRate((sample) => {
+      setNativeHrSamples((prev) =>
+        [...prev, { bpm: sample.bpm, ts: sample.ts }].slice(-60)
+      );
+    });
+    const unsubBleConn = bleHeartRateBridge.subscribeConnectionState((ev) => {
+      setBleState((prev) => ({
+        ...prev,
+        connected: ev.state === 'connected',
+        connecting: ev.state === 'connecting',
+        scanning: ev.state === 'connecting' ? false : prev.scanning,
+        deviceName: ev.state === 'disconnected' ? '' : ev.deviceName || prev.deviceName,
+        deviceAddress:
+          ev.state === 'disconnected' ? '' : ev.deviceAddress || prev.deviceAddress,
+        lastDeviceName:
+          ev.state === 'connected' && ev.deviceName
+            ? ev.deviceName
+            : prev.lastDeviceName,
+        lastDeviceAddress:
+          ev.state === 'connected' && ev.deviceAddress
+            ? ev.deviceAddress
+            : prev.lastDeviceAddress,
+      }));
+      if (ev.error) {
+        setBleError(ev.error);
+        showToast(ev.error, 'error');
+      } else if (ev.state === 'connected') {
+        setBleError(null);
+        showToast(`已直连手表心率广播：${ev.deviceName || 'BLE 心率设备'}`);
+      }
+    });
+
     return () => {
       mounted = false;
       unsub();
+      unsubBleDevice();
+      unsubBleHr();
+      unsubBleConn();
     };
-  }, []);
+  }, [showToast]);
 
   // 拉取并轮询云端手表联动状态（配对码 + 实时心率回传）
   const refreshWatchLink = useCallback(async () => {
@@ -310,40 +393,94 @@ export const WorkoutPage: React.FC = () => {
   }, [nativeHrSamples, watchLink?.heartRate]);
 
   const watchIsConnected = Boolean(
-    nativeWatchStatus?.connected || watchLink?.connected
+    bleState.connected || nativeWatchStatus?.connected || watchLink?.connected
   );
 
   const hasFreshHr = useMemo(() => {
     if (activeHrStats.latestBpm == null) return false;
     const latestSample = activeHrSamples[activeHrSamples.length - 1];
-    if (!latestSample) return Boolean(watchLink?.connected);
-    return Date.now() - latestSample.ts <= 30000 || Boolean(watchLink?.connected);
-  }, [activeHrSamples, activeHrStats.latestBpm, watchLink?.connected]);
+    if (!latestSample) return Boolean(bleState.connected || watchLink?.connected);
+    return (
+      Date.now() - latestSample.ts <= 30000 ||
+      Boolean(bleState.connected || watchLink?.connected)
+    );
+  }, [
+    activeHrSamples,
+    activeHrStats.latestBpm,
+    bleState.connected,
+    watchLink?.connected,
+  ]);
 
   const liveHrZone = useMemo(() => {
     if (!hasFreshHr || activeHrStats.latestBpm == null) return null;
     return classifyHeartRateZone(activeHrStats.latestBpm);
   }, [activeHrStats.latestBpm, hasFreshHr]);
 
-  // 实时心率超过 150 BPM 时温和弹窗提示（30 秒内最多提示一次）
+  // 双向心率锁定预警：低于 110 或高于 150 BPM 时震动 + 通知镜像至手表
   useEffect(() => {
-    if (
-      timer.status !== 'running' ||
-      !hasFreshHr ||
-      activeHrStats.latestBpm == null ||
-      activeHrStats.latestBpm <= TARGET_HR_MAX
-    ) {
-      return;
-    }
-    const now = Date.now();
-    if (now - lastHighHrToastRef.current >= 30000) {
-      lastHighHrToastRef.current = now;
+    if (!hasFreshHr || activeHrStats.latestBpm == null) return;
+    const result = shouldTriggerHrZoneAlert({
+      bpm: activeHrStats.latestBpm,
+      monitoringActive: timer.status === 'running' || hrGuardAlwaysOn,
+      lastZone: hrAlertZoneRef.current,
+      lastAlertMs: hrAlertLastMsRef.current,
+      nowMs: Date.now(),
+    });
+    hrAlertZoneRef.current = result.nextZone;
+    hrAlertLastMsRef.current = result.nextAlertMs;
+    if (result.alert) {
+      void bleHeartRateBridge.triggerHrZoneAlert(
+        result.alert,
+        activeHrStats.latestBpm
+      );
       showToast(
-        `当前手表心率 ${activeHrStats.latestBpm} BPM，已高于 150 建议上限，请适当放慢节奏`,
+        result.alert === 'high'
+          ? `心率 ${activeHrStats.latestBpm} BPM，高于 150 请适当减速`
+          : `心率 ${activeHrStats.latestBpm} BPM，低于 110 可适当加快`,
         'info'
       );
     }
-  }, [activeHrStats.latestBpm, hasFreshHr, showToast, timer.status]);
+  }, [activeHrStats.latestBpm, hasFreshHr, hrGuardAlwaysOn, showToast, timer.status]);
+
+  const handleToggleBleScan = async () => {
+    setBleError(null);
+    if (bleState.scanning) {
+      await bleHeartRateBridge.stopScan();
+      setBleState((prev) => ({ ...prev, scanning: false }));
+      return;
+    }
+    setBleDevices([]);
+    try {
+      await bleHeartRateBridge.startScan();
+      setBleState((prev) => ({ ...prev, scanning: true }));
+      window.setTimeout(() => {
+        setBleState((prev) => ({ ...prev, scanning: false }));
+      }, 15_500);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '启动蓝牙扫描失败';
+      setBleError(msg);
+      showToast(msg, 'error');
+    }
+  };
+
+  const handleConnectBle = async (address: string, name?: string) => {
+    setBleError(null);
+    try {
+      setBleState((prev) => ({ ...prev, connecting: true, scanning: false }));
+      await bleHeartRateBridge.connect(address, name);
+    } catch (err) {
+      setBleState((prev) => ({ ...prev, connecting: false }));
+      const msg = err instanceof Error ? err.message : '连接手表失败';
+      setBleError(msg);
+      showToast(msg, 'error');
+    }
+  };
+
+  const handleDisconnectBle = async () => {
+    await bleHeartRateBridge.disconnect();
+    setNativeHrSamples([]);
+    showToast('已断开蓝牙心率广播连接', 'info');
+  };
 
   const elapsedSeconds = getElapsedSeconds(timer, nowMs);
   const remainingSeconds = getRemainingSeconds(timer, goalSeconds, nowMs);
@@ -1049,17 +1186,19 @@ export const WorkoutPage: React.FC = () => {
                     }`}
                   >
                     <Activity className="h-3 w-3" />
-                    {nativeWatchStatus?.connected && nativeWatchStatus.sdkLinked
-                      ? '已连接 · 蓝牙原生 RPC'
-                      : watchLink?.connected
-                        ? '已连接 · 实时双向同步中'
-                        : '等待手表伴侣连接'}
+                    {bleState.connected
+                      ? `BLE 已直连 · ${bleState.deviceName || '心率广播'}`
+                      : nativeWatchStatus?.connected && nativeWatchStatus.sdkLinked
+                        ? '已连接 · 蓝牙原生 RPC'
+                        : watchLink?.connected
+                          ? '已连接 · 实时双向同步中'
+                          : '等待手表连接'}
                   </span>
                 </div>
                 <p className="mt-1 text-xs text-[#655E55]">
-                  {watchSyncEnabled
-                    ? '手机开始/暂停爬楼梯自动同步到 vivo 手表表盘，手表心率每秒回传手机'
-                    : '已暂停向手表自动同步计时'}
+                  {bleState.connected
+                    ? '已直连手表心率广播，实时心率超出 110~150 BPM 自动震动提醒并镜像至手表'
+                    : '推荐先在手表开启「心率广播」开关，点击下方搜索即可蓝牙直连（免装手表端 App）'}
                 </p>
               </div>
 
@@ -1069,7 +1208,7 @@ export const WorkoutPage: React.FC = () => {
                   onClick={() => setWatchPanelOpen((v) => !v)}
                   className="inline-flex items-center gap-1 rounded-xl border border-[#E8E0D5] bg-[#F8F5F0] px-3 py-1.5 text-xs font-medium text-[#2D2823] hover:bg-[#F3EDE4]"
                 >
-                  手表配对与安装
+                  手表配对与设置
                   {watchPanelOpen ? (
                     <ChevronUp className="h-3.5 w-3.5 text-[#655E55]" />
                   ) : (
@@ -1091,6 +1230,137 @@ export const WorkoutPage: React.FC = () => {
                   {watchSyncEnabled ? '联动开启' : '已关闭'}
                 </button>
               </div>
+            </div>
+
+            {/* 蓝牙心率广播直连控制栏（免装手表 .rpk） */}
+            <div className="mt-3 rounded-2xl border border-[#5C7C5E]/25 bg-[#F4F8F4] p-3.5 text-xs">
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-2">
+                  <Bluetooth className="h-4 w-4 shrink-0 text-[#5C7C5E]" />
+                  <div>
+                    <div className="font-semibold text-[#2D2823]">
+                      蓝牙心率广播直连（推荐 · 免装手表 App）
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-[#516652]">
+                      {bleState.supported
+                        ? '先在手表打开「心率广播」开关，再点右侧按钮搜索并连接'
+                        : '请在安卓 APK 中使用蓝牙直连；网页端可继续用下方 6 位配对码联动'}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {bleState.connected ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleDisconnectBle()}
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-[#C96852]/35 bg-white px-3 py-1.5 text-xs font-medium text-[#9E4532] hover:bg-[#FDF2EE]"
+                    >
+                      断开连接
+                    </button>
+                  ) : (
+                    <>
+                      {bleState.supported && bleState.lastDeviceAddress && (
+                        <button
+                          type="button"
+                          disabled={bleState.connecting}
+                          onClick={() =>
+                            void handleConnectBle(
+                              bleState.lastDeviceAddress,
+                              bleState.lastDeviceName
+                            )
+                          }
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-[#5C7C5E]/35 bg-white px-3 py-1.5 text-xs font-medium text-[#3F5D41] hover:bg-[#EEF4EE] disabled:opacity-60"
+                        >
+                          重连 {bleState.lastDeviceName || '上次手表'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={!bleState.supported || bleState.connecting}
+                        onClick={() => void handleToggleBleScan()}
+                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#5C7C5E] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#4E6B50] disabled:opacity-55"
+                      >
+                        <RefreshCw
+                          className={`h-3.5 w-3.5 ${bleState.scanning || bleState.connecting ? 'animate-spin' : ''}`}
+                        />
+                        {bleState.connecting
+                          ? '连接中...'
+                          : bleState.scanning
+                            ? '停止搜索'
+                            : '搜索手表心率广播'}
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#D4DFD4] pt-2.5">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-[11px] font-medium text-[#365338]">
+                  <input
+                    type="checkbox"
+                    checked={hrGuardAlwaysOn}
+                    onChange={(e) => {
+                      setHrGuardAlwaysOn(e.target.checked);
+                      hrAlertLastMsRef.current = 0;
+                    }}
+                    className="h-4 w-4 rounded accent-[#5C7C5E]"
+                  />
+                  常开 110~150 震动预警（不点开始计时也会在超范围时震动提醒）
+                </label>
+                <span className="text-[11px] text-[#516652]">
+                  低于 110 单震 · 高于 150 双震
+                </span>
+              </div>
+
+              {bleError && (
+                <div className="mt-2 rounded-xl bg-[#FDF2EE] px-3 py-2 text-[11px] text-[#98422B]">
+                  {bleError}
+                </div>
+              )}
+
+              {bleDevices.length > 0 && !bleState.connected && (
+                <div className="mt-2.5 space-y-1.5">
+                  <div className="text-[11px] font-medium text-[#516652]">
+                    发现的附近手表 / 心率设备（点击连接）：
+                  </div>
+                  {bleDevices.map((dev) => (
+                    <div
+                      key={dev.address}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-[#D4DFD4] bg-white px-3 py-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="truncate font-medium text-[#2D2823]">
+                            {dev.name}
+                          </span>
+                          {dev.hasHrService && (
+                            <span className="rounded-full bg-[#EEF4EE] px-2 py-0.5 text-[10px] font-semibold text-[#3F5D41]">
+                              心率广播
+                            </span>
+                          )}
+                          {dev.bonded && !dev.hasHrService && (
+                            <span className="rounded-full bg-[#F3EDE4] px-2 py-0.5 text-[10px] text-[#655E55]">
+                              已配对
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 font-mono text-[10px] text-[#655E55]">
+                          {dev.address} · 信号 {dev.rssi} dBm
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={bleState.connecting}
+                        onClick={() => void handleConnectBle(dev.address, dev.name)}
+                        className="shrink-0 rounded-lg bg-[#5C7C5E] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#4E6B50] disabled:opacity-55"
+                      >
+                        连接
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {watchPanelOpen && (
