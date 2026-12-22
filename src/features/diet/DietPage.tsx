@@ -19,6 +19,11 @@ import {
   todayString,
 } from '../../lib/date';
 import {
+  calculatePriorityMealPlan,
+  selectSmartDailyFoods,
+} from '../../lib/diet/autoPlanner';
+import { DEFAULT_RICE_WATER_RATIO } from '../../lib/diet/riceFormula';
+import {
   computeBudgetDelta,
   loadSavedMealPlans,
   persistSavedMealPlans,
@@ -30,6 +35,7 @@ import { MEAL_LABELS, type FoodItem, type MealType } from '../../types/domain';
 import { AddMealModal } from './AddMealModal';
 import { AutoPlanCard } from './AutoPlanCard';
 import { FormulaModal } from './FormulaModal';
+import { RecipeRecommendationPanel } from './RecipeRecommendationPanel';
 
 function defaultMealTypeByHour(): MealType {
   const h = new Date().getHours();
@@ -43,6 +49,7 @@ export const DietPage: React.FC = () => {
   const {
     user,
     profile,
+    foods,
     formulas,
     activeFormula,
     mealLogs,
@@ -51,6 +58,7 @@ export const DietPage: React.FC = () => {
     setDietDate,
     dietPlannerOpen,
     setDietPlannerOpen,
+    dietPlanSource,
     resumeMealDraft,
     clearResumeMealDraft,
     updateWeight,
@@ -242,6 +250,51 @@ export const DietPage: React.FC = () => {
     [consumed, targets]
   );
 
+  const riceWaterRatio =
+    activeFormula?.riceWaterRatio && activeFormula.riceWaterRatio > 0
+      ? activeFormula.riceWaterRatio
+      : DEFAULT_RICE_WATER_RATIO;
+
+  const markedFoods = useMemo(() => {
+    const markedSet = new Set(profile.plannedFoodIds ?? []);
+    return foods.filter((f) => markedSet.has(f.id));
+  }, [foods, profile.plannedFoodIds]);
+
+  const useMarkedForRecipes =
+    markedFoods.length > 0 || dietPlanSource === 'marked';
+
+  const recipeSourceFoods = useMemo(() => {
+    if (useMarkedForRecipes) return markedFoods;
+    return selectSmartDailyFoods(foods, 0).foods;
+  }, [foods, markedFoods, useMarkedForRecipes]);
+
+  const recipeDailyFoods = useMemo(() => {
+    if (recipeSourceFoods.length === 0) return [];
+    const computed = calculatePriorityMealPlan(recipeSourceFoods, targets);
+    const amountById = new Map<string, number>();
+    for (const alloc of computed.allocations) {
+      amountById.set(alloc.food.id, alloc.amountG);
+    }
+    return recipeSourceFoods.map((food) => ({
+      food,
+      amountG: amountById.get(food.id),
+    }));
+  }, [recipeSourceFoods, targets]);
+
+  const recipeSourceLabel = useMarkedForRecipes
+    ? '基于今日已标记要吃的食材'
+    : '基于按体重智能选配的食材';
+
+  const handleOpenPlannerForAi = () => {
+    setDietPlannerOpen(true);
+    window.requestAnimationFrame(() => {
+      plannerSectionRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    });
+  };
+
   const remainingKcal = remainingBudget.caloriesKcal;
   const caloriePct =
     targets.caloriesKcal > 0
@@ -430,6 +483,14 @@ export const DietPage: React.FC = () => {
           />
         </div>
       )}
+
+      {/* 今日菜谱推荐（基于今日已选食材 + 抖音美食收藏 16 道菜谱） */}
+      <RecipeRecommendationPanel
+        dailyFoods={recipeDailyFoods}
+        sourceLabel={recipeSourceLabel}
+        riceWaterRatio={riceWaterRatio}
+        onOpenPlannerForAi={handleOpenPlannerForAi}
+      />
 
       {/* 下方双栏：桌面端左列四餐记录、右列已保存计划；手机端依次堆叠 */}
       <div className="grid gap-4 lg:grid-cols-12 lg:items-start lg:gap-5">

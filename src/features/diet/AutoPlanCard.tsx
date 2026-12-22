@@ -24,6 +24,7 @@ import {
   calculateSteamedRice,
   isRawRiceFood,
 } from '../../lib/diet/riceFormula';
+import { matchRecipesForFoods } from '../../lib/diet/recipeMatcher';
 import {
   computeBudgetDelta,
   scalePlanItemByAmount,
@@ -36,6 +37,7 @@ import {
   FOOD_CATEGORY_LABELS,
   MEAL_LABELS,
   type DailyRecipePlan,
+  type FoodItem,
   type MacroTargets,
   type MealType,
 } from '../../types/domain';
@@ -75,6 +77,7 @@ function buildLocalFallbackRecipes(args: {
   staples: Array<{ name: string; amountG: number }>;
   meatEggs: Array<{ name: string; amountG: number }>;
   vegetables: Array<{ name: string; amountG: number }>;
+  selectedFoods: FoodItem[];
   riceWaterRatio: number;
 }): DailyRecipePlan {
   const s1 = args.staples[0] ?? { name: '全麦主食', amountG: 150 };
@@ -89,8 +92,94 @@ function buildLocalFallbackRecipes(args: {
   const dinnerRice =
     rawRiceTotal > 0 ? Math.max(0, Math.round(rawRiceTotal - lunchRice)) : 0;
 
+  const matchedCurated = matchRecipesForFoods(
+    args.selectedFoods.map((food) => ({ food }))
+  ).filter((r) => r.tier === 'ready' || r.tier === 'almost');
+  const curatedMain = matchedCurated.find(
+    (r) => r.recipe.role === 'main_meat' || r.recipe.role === 'main_staple'
+  );
+  const curatedVeg = matchedCurated.find((r) => r.recipe.role === 'veg_side');
+  const curatedSoup = matchedCurated.find((r) => r.recipe.role === 'soup');
+
+  const curatedNames = [curatedMain, curatedVeg, curatedSoup]
+    .filter((r): r is NonNullable<typeof r> => Boolean(r))
+    .map((r) => `${r.recipe.code} ${r.recipe.name}`);
+
+  const buildCuratedDish = (
+    match: NonNullable<typeof curatedMain>,
+    extraIngredients: string[]
+  ) => ({
+    name: `${match.recipe.name}（收藏 ${match.recipe.code}）`,
+    ingredients: [
+      ...extraIngredients,
+      ...match.matchedCore.map((h) => h.food.name),
+    ],
+    prepMinutes: match.recipe.prepMinutes,
+    steps: match.recipe.cookSteps,
+    tips: [
+      match.recipe.notes[0] || '',
+      match.spiceGuides[0]
+        ? `去腥：${match.spiceGuides[0].meatLabel}配${match.spiceGuides[0].spice}`
+        : '',
+    ]
+      .filter(Boolean)
+      .join(' · '),
+  });
+
+  const lunchDishes = [
+    curatedMain
+      ? buildCuratedDish(curatedMain, [`${m1.name} ${Math.round(m1.amountG * 0.55)}g`])
+      : {
+          name: `嫩炒 ${m1.name}`,
+          ingredients: [
+            `${m1.name} ${Math.round(m1.amountG * 0.55)}g`,
+            '蒜末、生抽 1 勺、薄油 3g',
+          ],
+          prepMinutes: 12,
+          steps: [
+            `${m1.name} 切均匀薄片，加生抽蒜末腌制 8 分钟，热锅少油滑炒变色全熟出锅。`,
+          ],
+          tips: '少油快炒既嫩滑又低脂。',
+        },
+    curatedVeg
+      ? buildCuratedDish(curatedVeg, [`${v1.name} ${Math.round(v1.amountG)}g`])
+      : {
+          name: `蒜蓉水油焖 ${v1.name}`,
+          ingredients: [`${v1.name} ${Math.round(v1.amountG)}g`, '蒜片、少许盐'],
+          prepMinutes: 6,
+          steps: [
+            `${v1.name} 洗净切好，蒜片爆香后大火翻炒 2 分钟，加两勺清水焖熟调味。`,
+          ],
+        },
+  ];
+
+  const dinnerDishes = curatedSoup
+    ? [
+        buildCuratedDish(curatedSoup, [
+          `${m1.name} ${Math.round(m1.amountG * 0.45)}g`,
+          `${v2.name} ${Math.round(v2.amountG)}g`,
+        ]),
+      ]
+    : [
+        {
+          name: `葱姜清炖 ${m1.name}`,
+          ingredients: [`${m1.name} ${Math.round(m1.amountG * 0.45)}g`, '姜丝、葱花'],
+          prepMinutes: 12,
+          steps: ['食材加姜丝少油微煎后加少量清水焖熟，出锅撒葱花和薄盐生抽。'],
+        },
+        {
+          name: `白灼 ${v2.name}`,
+          ingredients: [`${v2.name} ${Math.round(v2.amountG)}g`, '生抽 1 勺、香醋半勺'],
+          prepMinutes: 5,
+          steps: ['水开焯熟捞出控水，淋入蒜末生抽香醋汁拌匀即可。'],
+        },
+      ];
+
   return {
-    summary: `本机离线模式下已根据 ${s1.name}、${m1.name}、${v1.name} 生成三餐家常减脂搭配与做法（登录阿里云端账号可调用大模型定制更多菜谱）。`,
+    summary:
+      curatedNames.length > 0
+        ? `本机模式已优先采用你的抖音收藏菜谱（${curatedNames.join('、')}）生成今日三餐做法。`
+        : `本机离线模式下已根据 ${s1.name}、${m1.name}、${v1.name} 生成三餐家常减脂搭配与做法（登录阿里云端账号可调用大模型定制更多菜谱）。`,
     source: 'builtin',
     meals: [
       {
@@ -109,55 +198,21 @@ function buildLocalFallbackRecipes(args: {
       },
       {
         mealType: 'lunch',
-        mealName: '高蛋白稳碳水午餐',
+        mealName: curatedMain ? '收藏硬菜稳碳水午餐' : '高蛋白稳碳水午餐',
         riceNote:
           lunchRice > 0
             ? `蒸米饭（系数 ×${args.riceWaterRatio}）：${lunchRice}g 生米加 ${Math.round(lunchRice * args.riceWaterRatio)}g 水，熟米饭约 ${Math.round(lunchRice * args.riceWaterRatio)}g`
             : '',
-        dishes: [
-          {
-            name: `嫩炒 ${m1.name}`,
-            ingredients: [
-              `${m1.name} ${Math.round(m1.amountG * 0.55)}g`,
-              '蒜末、生抽 1 勺、薄油 3g',
-            ],
-            prepMinutes: 12,
-            steps: [
-              `${m1.name} 切均匀薄片，加生抽蒜末腌制 8 分钟，热锅少油滑炒变色全熟出锅。`,
-            ],
-            tips: '少油快炒既嫩滑又低脂。',
-          },
-          {
-            name: `蒜蓉水油焖 ${v1.name}`,
-            ingredients: [`${v1.name} ${Math.round(v1.amountG)}g`, '蒜片、少许盐'],
-            prepMinutes: 6,
-            steps: [
-              `${v1.name} 洗净切好，蒜片爆香后大火翻炒 2 分钟，加两勺清水焖熟调味。`,
-            ],
-          },
-        ],
+        dishes: lunchDishes,
       },
       {
         mealType: 'dinner',
-        mealName: '轻脂易消化晚餐',
+        mealName: curatedSoup ? '暖胃鲜汤轻脂晚餐' : '轻脂易消化晚餐',
         riceNote:
           dinnerRice > 0
             ? `蒸米饭（系数 ×${args.riceWaterRatio}）：${dinnerRice}g 生米加 ${Math.round(dinnerRice * args.riceWaterRatio)}g 水，熟米饭约 ${Math.round(dinnerRice * args.riceWaterRatio)}g`
             : '',
-        dishes: [
-          {
-            name: `葱姜清炖 ${m1.name}`,
-            ingredients: [`${m1.name} ${Math.round(m1.amountG * 0.45)}g`, '姜丝、葱花'],
-            prepMinutes: 12,
-            steps: ['食材加姜丝少油微煎后加少量清水焖熟，出锅撒葱花和薄盐生抽。'],
-          },
-          {
-            name: `白灼 ${v2.name}`,
-            ingredients: [`${v2.name} ${Math.round(v2.amountG)}g`, '生抽 1 勺、香醋半勺'],
-            prepMinutes: 5,
-            steps: ['水开焯熟捞出控水，淋入蒜末生抽香醋汁拌匀即可。'],
-          },
-        ],
+        dishes: dinnerDishes,
       },
     ],
   };
@@ -332,6 +387,14 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
     [consumed.caloriesKcal, selectedTotals.caloriesKcal, targets.caloriesKcal]
   );
 
+  const matchedCuratedCount = useMemo(
+    () =>
+      matchRecipesForFoods(selectedItems.map((r) => ({ food: r.food }))).filter(
+        (r) => r.tier === 'ready' || r.tier === 'almost'
+      ).length,
+    [selectedItems]
+  );
+
   const dateLabel = formatDisplayDate(logDate);
 
   const handleLockSmartFoods = async () => {
@@ -442,8 +505,13 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
             : '已生成三餐营养菜谱'
         );
       } else {
-        setRecipePlan(buildLocalFallbackRecipes(payload));
-        showToast('已生成三餐营养菜谱');
+        setRecipePlan(
+          buildLocalFallbackRecipes({
+            ...payload,
+            selectedFoods: selectedItems.map((r) => r.food),
+          })
+        );
+        showToast('已结合收藏菜谱生成三餐做法');
       }
     } catch (err) {
       showToast(
@@ -943,7 +1011,9 @@ export const AutoPlanCard: React.FC<AutoPlanCardProps> = ({
                   ? '正在生成三餐做法...'
                   : recipePlan
                     ? '重新规划三餐菜谱'
-                    : 'AI 规划今日三餐菜谱与做法'}
+                    : matchedCuratedCount > 0
+                      ? `AI 结合收藏菜谱规划三餐（命中 ${matchedCuratedCount} 道）`
+                      : 'AI 规划今日三餐菜谱与做法'}
               </button>
             </div>
           </div>

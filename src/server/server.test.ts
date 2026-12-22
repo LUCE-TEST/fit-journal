@@ -550,6 +550,30 @@ describe('Self-Hosted SQLite Backend Integration', () => {
     expect(recipeRes.json.meals).toHaveLength(3);
     expect(JSON.stringify(recipeRes.json)).toContain('生米');
 
+    // Curated recipe priority check (matches #06 牛肉炖土豆 & #04 蒜蓉油麦菜)
+    const curatedRecipeRes = await api(
+      srv.baseUrl,
+      '/api/diet/plan-recipes',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          staples: [
+            { name: '生大米（粳米）', amountG: 100 },
+            { name: '土豆（马铃薯）', amountG: 200 },
+          ],
+          meatEggs: [{ name: '牛腱子（瘦·生）', amountG: 220 }],
+          vegetables: [{ name: '油麦菜', amountG: 250 }],
+          riceWaterRatio: 1.5,
+        }),
+      },
+      tokenA
+    );
+    expect(curatedRecipeRes.status).toBe(200);
+    const curatedJsonStr = JSON.stringify(curatedRecipeRes.json);
+    expect(curatedJsonStr).toContain('牛肉炖土豆');
+    expect(curatedJsonStr).toContain('蒜蓉油麦菜');
+    expect(curatedJsonStr).toContain('生米');
+
     await srv.close();
   });
 

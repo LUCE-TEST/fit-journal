@@ -1,3 +1,5 @@
+import { matchServerCuratedRecipes } from './recipeCatalog.mjs';
+
 export function parseRecipePlanJson(rawContent) {
   const text = String(rawContent || '').trim();
   if (!text) {
@@ -96,6 +98,115 @@ export function buildFallbackRecipePlan({
   const vLunchG = Math.max(100, Math.round(Number(v1.amountG || 150)));
   const vDinnerG = Math.max(100, Math.round(Number(v2.amountG || 150)));
 
+  const allFoodNames = [...staples, ...meatEggs, ...vegetables]
+    .map((x) => x && x.name)
+    .filter(Boolean);
+  const matchedCurated = matchServerCuratedRecipes(allFoodNames).filter(
+    (r) => r.tier === 'ready' || r.tier === 'almost'
+  );
+  const curatedMain = matchedCurated.find(
+    (r) => r.role === 'main_meat' || r.role === 'main_staple'
+  );
+  const curatedVeg = matchedCurated.find((r) => r.role === 'veg_side');
+  const curatedSoup = matchedCurated.find((r) => r.role === 'soup');
+
+  const formatCuratedDish = (recipe, fallbackIngredients) => {
+    const tipsParts = [];
+    if (recipe.tips) tipsParts.push(recipe.tips);
+    if (Array.isArray(recipe.spiceTips) && recipe.spiceTips.length > 0) {
+      tipsParts.push(recipe.spiceTips[0]);
+    }
+    return {
+      name: `${recipe.name}（收藏 ${recipe.code}）`,
+      ingredients:
+        recipe.hitNames && recipe.hitNames.length > 0
+          ? [...fallbackIngredients, `命中收藏菜谱：${recipe.hitNames.join('、')}`]
+          : fallbackIngredients,
+      prepMinutes: recipe.prepMinutes || 20,
+      steps: recipe.steps,
+      tips: tipsParts.join(' · '),
+    };
+  };
+
+  const lunchDishes = [];
+  if (curatedMain) {
+    lunchDishes.push(
+      formatCuratedDish(curatedMain, [`${m1.name} ${m1Lunch}g`, '基础调料适量'])
+    );
+  } else {
+    lunchDishes.push({
+      name: `少油香煎/嫩炒 ${m1.name}`,
+      ingredients: [
+        `${m1.name} ${m1Lunch}g`,
+        '蒜末 2 瓣、生抽 1 勺、料酒半勺、白胡椒粉适量',
+      ],
+      prepMinutes: 15,
+      steps: [
+        `${m1.name} 顺纹理切成均匀薄片或小块，加生抽、料酒、蒜末与少许淀粉拌匀腌制 8 分钟。`,
+        '不粘锅刷薄油（约 3~5g）中火加热，下入食材滑炒或双面煎至微焦全熟即可出锅。',
+      ],
+      tips: '先腌制 8 分钟可锁住水分，不干柴更下饭。',
+    });
+  }
+
+  if (curatedVeg) {
+    lunchDishes.push(
+      formatCuratedDish(curatedVeg, [`${v1.name} ${vLunchG}g`, '蒜末、少许基础调味'])
+    );
+  } else {
+    lunchDishes.push({
+      name: `蒜蓉快炒 ${v1.name}`,
+      ingredients: [
+        `${v1.name} ${vLunchG}g`,
+        '蒜片 2 瓣、盐 1 小撮、清水 2 勺',
+      ],
+      prepMinutes: 8,
+      steps: [
+        `${v1.name} 洗净切适口大小，硬茎类（如西兰花、土豆片）先焯水 1 分钟。`,
+        '热锅爆香蒜片，大火快炒 2 分钟，沿锅边淋 2 勺清水加盐调味翻匀出锅。',
+      ],
+      tips: '采用“水油焖炒”法可以大幅减少用油，饱腹感强。',
+    });
+  }
+
+  const dinnerDishes = [];
+  if (curatedSoup) {
+    dinnerDishes.push(
+      formatCuratedDish(curatedSoup, [`${m1.name} ${m1Dinner}g`, `${v2.name} ${vDinnerG}g`])
+    );
+  } else {
+    dinnerDishes.push({
+      name: `鲜嫩葱姜/清炖 ${m1.name}`,
+      ingredients: [
+        `${m1.name} ${m1Dinner}g`,
+        '姜丝、葱段、薄盐生抽 1 勺',
+      ],
+      prepMinutes: 15,
+      steps: [
+        `${m1.name} 切条或小块，与姜丝冷水下锅或少油轻煸变色。`,
+        '加少许清水小火焖熟至入味，出锅前撒葱花并滴少许生抽即可。',
+      ],
+      tips: '晚餐肉类控制辛辣重油，配合爬楼梯锻炼后吸收恢复更温和。',
+    });
+    dinnerDishes.push({
+      name: `清鲜白灼/凉拌 ${v2.name}`,
+      ingredients: [
+        `${v2.name} ${vDinnerG}g`,
+        '香醋/生抽 1 勺、蒜末、小米辣可选',
+      ],
+      prepMinutes: 6,
+      steps: [
+        `${v2.name} 洗净改刀，水开后加几滴油下锅焯熟（瓜类 2 分钟、叶菜 40 秒）捞出控水。`,
+        '淋上提前调好的蒜末薄盐生抽汁拌匀即可开吃。',
+      ],
+      tips: '晚餐蔬菜用白灼/凉拌几乎零额外油脂，有助稳住全天脂肪预算。',
+    });
+  }
+
+  const curatedNames = [curatedMain, curatedVeg, curatedSoup]
+    .filter(Boolean)
+    .map((r) => `${r.code} ${r.name}`);
+
   const meals = [
     {
       mealType: 'breakfast',
@@ -120,80 +231,29 @@ export function buildFallbackRecipePlan({
     },
     {
       mealType: 'lunch',
-      mealName: '高蛋白稳碳水午餐',
+      mealName: curatedMain ? '收藏硬菜稳碳水午餐' : '高蛋白稳碳水午餐',
       riceNote:
         lunchRiceG > 0
           ? `蒸米饭（系数 ×${ratio}）：${lunchRiceG}g 生米淘净加 ${Math.round(lunchRiceG * ratio)}g 清水，蒸熟约 ${Math.round(lunchRiceG * ratio)}g`
           : '',
-      dishes: [
-        {
-          name: `少油香煎/嫩炒 ${m1.name}`,
-          ingredients: [
-            `${m1.name} ${m1Lunch}g`,
-            '蒜末 2 瓣、生抽 1 勺、料酒半勺、白胡椒粉适量',
-          ],
-          prepMinutes: 15,
-          steps: [
-            `${m1.name} 顺纹理切成均匀薄片或小块，加生抽、料酒、蒜末与少许淀粉拌匀腌制 8 分钟。`,
-            '不粘锅刷薄油（约 3~5g）中火加热，下入食材滑炒或双面煎至微焦全熟即可出锅。',
-          ],
-          tips: '先腌制 8 分钟可锁住水分，不干柴更下饭。',
-        },
-        {
-          name: `蒜蓉快炒 ${v1.name}`,
-          ingredients: [
-            `${v1.name} ${vLunchG}g`,
-            '蒜片 2 瓣、盐 1 小撮、清水 2 勺',
-          ],
-          prepMinutes: 8,
-          steps: [
-            `${v1.name} 洗净切适口大小，硬茎类（如西兰花、土豆片）先焯水 1 分钟。`,
-            '热锅爆香蒜片，大火快炒 2 分钟，沿锅边淋 2 勺清水加盐调味翻匀出锅。',
-          ],
-          tips: '采用“水油焖炒”法可以大幅减少用油，饱腹感强。',
-        },
-      ],
+      dishes: lunchDishes,
     },
     {
       mealType: 'dinner',
-      mealName: '清淡易消化减脂晚餐',
+      mealName: curatedSoup ? '暖胃鲜汤轻脂晚餐' : '清淡易消化减脂晚餐',
       riceNote:
         dinnerRiceG > 0
           ? `蒸米饭（系数 ×${ratio}）：${dinnerRiceG}g 生米淘净加 ${Math.round(dinnerRiceG * ratio)}g 清水，蒸熟约 ${Math.round(dinnerRiceG * ratio)}g`
           : '',
-      dishes: [
-        {
-          name: `鲜嫩葱姜/清炖 ${m1.name}`,
-          ingredients: [
-            `${m1.name} ${m1Dinner}g`,
-            '姜丝、葱段、薄盐生抽 1 勺',
-          ],
-          prepMinutes: 15,
-          steps: [
-            `${m1.name} 切条或小块，与姜丝冷水下锅或少油轻煸变色。`,
-            '加少许清水小火焖熟至入味，出锅前撒葱花并滴少许生抽即可。',
-          ],
-          tips: '晚餐肉类控制辛辣重油，配合爬楼梯锻炼后吸收恢复更温和。',
-        },
-        {
-          name: `清鲜白灼/凉拌 ${v2.name}`,
-          ingredients: [
-            `${v2.name} ${vDinnerG}g`,
-            '香醋/生抽 1 勺、蒜末、小米辣可选',
-          ],
-          prepMinutes: 6,
-          steps: [
-            `${v2.name} 洗净改刀，水开后加几滴油下锅焯熟（瓜类 2 分钟、叶菜 40 秒）捞出控水。`,
-            '淋上提前调好的蒜末薄盐生抽汁拌匀即可开吃。',
-          ],
-          tips: '晚餐蔬菜用白灼/凉拌几乎零额外油脂，有助稳住全天脂肪预算。',
-        },
-      ],
+      dishes: dinnerDishes,
     },
   ];
 
   return {
-    summary: `已根据你选配的 ${staples.map((s) => s.name).join('、') || '主食'}、${meatEggs.map((m) => m.name).join('、') || '肉蛋'} 与 ${vegetables.map((v) => v.name).join('、') || '蔬菜'} 生成早中晚三餐家常做法。`,
+    summary:
+      curatedNames.length > 0
+        ? `已优先采用你的抖音收藏菜谱（${curatedNames.join('、')}），结合 ${staples.map((s) => s.name).join('、') || '主食'}、${meatEggs.map((m) => m.name).join('、') || '肉蛋'}、${vegetables.map((v) => v.name).join('、') || '蔬菜'} 规划早中晚三餐。`
+        : `已根据你选配的 ${staples.map((s) => s.name).join('、') || '主食'}、${meatEggs.map((m) => m.name).join('、') || '肉蛋'} 与 ${vegetables.map((v) => v.name).join('、') || '蔬菜'} 生成早中晚三餐家常做法。`,
     source: 'builtin',
     fallbackReason,
     meals,
@@ -224,6 +284,28 @@ export async function generateDailyRecipePlan({
       ? Number(riceWaterRatio)
       : 1.5;
 
+  const allFoodNames = [...staples, ...meatEggs, ...vegetables]
+    .map((x) => x && x.name)
+    .filter(Boolean);
+  const matchedCurated = matchServerCuratedRecipes(allFoodNames).slice(0, 5);
+  const curatedBlock =
+    matchedCurated.length > 0
+      ? [
+          '',
+          '用户「抖音美食菜单」中已匹配到以下收藏菜谱，请在午晚餐中优先推荐这些菜名、沿用其关键做法与注意事项，并结合下方给出的当日克重合理分配：',
+          ...matchedCurated.map((r) => {
+            const tierLabel =
+              r.tier === 'ready'
+                ? '可直接开做'
+                : r.tier === 'almost'
+                  ? '差 1 味'
+                  : '部分匹配';
+            const spice = r.spiceTips?.length ? `｜去腥：${r.spiceTips[0]}` : '';
+            return `- ${r.code} ${r.name}（${tierLabel}，${r.prepMinutes}分钟）：步骤=${r.steps.join(' ')}｜提醒=${r.tips}${spice}`;
+          }),
+        ].join('\n')
+      : '';
+
   const systemPrompt = [
     '你是一位精通中国家常菜、营养搭配与减脂控卡的私厨营养师。',
     '请根据用户今天选配的【主食类】【肉蛋类】【蔬菜类】食材及建议总量，合理分配为今日三餐（早餐、午餐、晚餐），列出可落地的菜名、精准用量和简洁步骤做法。',
@@ -251,7 +333,7 @@ export async function generateDailyRecipePlan({
     '    }',
     '  ]',
     '}',
-  ].join('\n');
+  ].join('\n') + curatedBlock;
 
   const userPayload = {
     targets,

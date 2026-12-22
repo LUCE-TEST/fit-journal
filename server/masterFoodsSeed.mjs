@@ -314,7 +314,7 @@ export const DEFAULT_MASTER_FOODS = [
   },
 
   // =========================================================================
-  // ② 肉蛋类 (31 项)
+  // ② 肉蛋类 (34 项)
   // =========================================================================
   {
     id: 'master-meat-chicken-breast-raw',
@@ -707,9 +707,48 @@ export const DEFAULT_MASTER_FOODS = [
     proteinG: 0.0,
     fatG: 100.0,
   },
+  {
+    id: 'master-meat-beef-brisket',
+    name: '牛腩（生）',
+    brand: '常见牛肉',
+    category: 'meat_egg',
+    basisType: 'per_100g',
+    servingSizeG: 100,
+    caloriesKcal: 250,
+    carbsG: 0.5,
+    proteinG: 17.5,
+    fatG: 19.5,
+    note: '生重',
+  },
+  {
+    id: 'master-meat-pork-ribs',
+    name: '猪排骨（肋排·可食部）',
+    brand: '常见猪肉',
+    category: 'meat_egg',
+    basisType: 'per_100g',
+    servingSizeG: 100,
+    caloriesKcal: 264,
+    carbsG: 0.8,
+    proteinG: 18.3,
+    fatG: 20.4,
+    note: '生重',
+  },
+  {
+    id: 'master-meat-pork-shoulder',
+    name: '猪梅花肉（生）',
+    brand: '常见猪肉',
+    category: 'meat_egg',
+    basisType: 'per_100g',
+    servingSizeG: 100,
+    caloriesKcal: 212,
+    carbsG: 1.0,
+    proteinG: 18.8,
+    fatG: 14.5,
+    note: '生重',
+  },
 
   // =========================================================================
-  // ③ 蔬菜类 (28 项)
+  // ③ 蔬菜类 (32 项)
   // =========================================================================
   {
     id: 'master-veg-broccoli',
@@ -1046,5 +1085,53 @@ export const DEFAULT_MASTER_FOODS = [
     carbsG: 6.2,
     proteinG: 2.5,
     fatG: 0.2,
+  },
+  {
+    id: 'master-veg-chrysanthemum',
+    name: '茼蒿',
+    brand: '绿叶蔬菜',
+    category: 'vegetable',
+    basisType: 'per_100g',
+    servingSizeG: 100,
+    caloriesKcal: 24,
+    carbsG: 3.9,
+    proteinG: 1.9,
+    fatG: 0.3,
+  },
+  {
+    id: 'master-veg-green-beans',
+    name: '豆角（四季豆）',
+    brand: '豆荚蔬菜',
+    category: 'vegetable',
+    basisType: 'per_100g',
+    servingSizeG: 100,
+    caloriesKcal: 30,
+    carbsG: 5.7,
+    proteinG: 2.0,
+    fatG: 0.2,
+  },
+  {
+    id: 'master-veg-onion',
+    name: '洋葱（皮牙子）',
+    brand: '根茎蔬菜',
+    category: 'vegetable',
+    basisType: 'per_100g',
+    servingSizeG: 100,
+    caloriesKcal: 40,
+    carbsG: 9.0,
+    proteinG: 1.1,
+    fatG: 0.2,
+  },
+  {
+    id: 'master-veg-pineapple',
+    name: '菠萝（凤梨）',
+    brand: '水果配菜',
+    category: 'vegetable',
+    basisType: 'per_100g',
+    servingSizeG: 100,
+    caloriesKcal: 44,
+    carbsG: 10.8,
+    proteinG: 0.5,
+    fatG: 0.1,
   },
 ];
