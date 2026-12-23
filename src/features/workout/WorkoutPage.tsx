@@ -69,6 +69,19 @@ import {
   type NativeWatchStatus,
 } from '../../lib/workout/watchBridge';
 import {
+  PRESET_RADIO_STATIONS,
+  type RadioStation,
+} from '../../data/radioStations';
+import {
+  getAdjacentStation,
+  loadRadioPrefs,
+  mergeStationCatalog,
+  saveRadioPrefs,
+  workoutRadio,
+  type RadioPlayerSnapshot,
+  type WorkoutRadioPrefs,
+} from '../../lib/workout/radioPlayer';
+import {
   getWatchLink,
   regenerateWatchPairCode,
   resetWatchHeartRate,
@@ -76,6 +89,7 @@ import {
   type WatchLinkSnapshot,
 } from '../../services/selfHostedClient';
 import { useApp } from '../../store/AppContext';
+import { WorkoutMusicCard } from './WorkoutMusicCard';
 
 export const WorkoutPage: React.FC = () => {
   const {
@@ -95,6 +109,12 @@ export const WorkoutPage: React.FC = () => {
 
   const [alarmPrefs, setAlarmPrefs] = useState<WorkoutAlarmPrefs>(() =>
     loadAlarmPrefs()
+  );
+  const [radioPrefs, setRadioPrefs] = useState<WorkoutRadioPrefs>(() =>
+    loadRadioPrefs()
+  );
+  const [radioSnapshot, setRadioSnapshot] = useState<RadioPlayerSnapshot>(() =>
+    workoutRadio.getSnapshot()
   );
   const [showReminderSettings, setShowReminderSettings] = useState(false);
   const [completionModalOpen, setCompletionModalOpen] = useState(false);
@@ -144,6 +164,72 @@ export const WorkoutPage: React.FC = () => {
   useEffect(() => {
     saveAlarmPrefs(alarmPrefs);
   }, [alarmPrefs]);
+
+  // 持久化运动电台偏好并同步音量/静音
+  useEffect(() => {
+    saveRadioPrefs(radioPrefs);
+    workoutRadio.setVolume(radioPrefs.volume);
+    workoutRadio.setMuted(radioPrefs.muted);
+  }, [radioPrefs]);
+
+  // 订阅单例电台播放状态
+  useEffect(() => {
+    return workoutRadio.subscribe(setRadioSnapshot);
+  }, []);
+
+  const allRadioStations = useMemo(
+    () => mergeStationCatalog(PRESET_RADIO_STATIONS, radioPrefs.savedStations),
+    [radioPrefs.savedStations]
+  );
+
+  const activeRadioStation = useMemo(
+    () =>
+      allRadioStations.find((s) => s.id === radioPrefs.selectedStationId) ??
+      PRESET_RADIO_STATIONS[0],
+    [allRadioStations, radioPrefs.selectedStationId]
+  );
+
+  const handleSelectAndPlayStation = useCallback((station: RadioStation) => {
+    setRadioPrefs((prev) => ({
+      ...prev,
+      selectedStationId: station.id,
+      savedStations: station.isPreset
+        ? prev.savedStations
+        : mergeStationCatalog(prev.savedStations, [station]),
+    }));
+    workoutRadio.play(station);
+  }, []);
+
+  const handleToggleRadioPlay = useCallback(() => {
+    const snap = workoutRadio.getSnapshot();
+    if (snap.status === 'playing' || snap.status === 'loading') {
+      workoutRadio.pause();
+    } else {
+      workoutRadio.play(activeRadioStation);
+    }
+  }, [activeRadioStation]);
+
+  const handleSwitchAdjacentStation = useCallback(
+    (delta: 1 | -1) => {
+      const next = getAdjacentStation(
+        allRadioStations,
+        activeRadioStation.id,
+        delta
+      );
+      if (next) {
+        handleSelectAndPlayStation(next);
+      }
+    },
+    [activeRadioStation.id, allRadioStations, handleSelectAndPlayStation]
+  );
+
+  // 绑定锁屏通知栏与 vivo 手表媒体控制「上一台/下一台」回调
+  useEffect(() => {
+    workoutRadio.setPlaylistCallbacks({
+      onPrev: () => handleSwitchAdjacentStation(-1),
+      onNext: () => handleSwitchAdjacentStation(1),
+    });
+  }, [handleSwitchAdjacentStation]);
 
   // 初始化安卓原生手表通道（仅在 Capacitor Android APK 内生效）
   useEffect(() => {
@@ -337,6 +423,8 @@ export const WorkoutPage: React.FC = () => {
 
     setTimer(nextState);
     pushTimerStateToWatch(nextState);
+    // 计时结束时立即暂停背景电台，避免铃声/语音播报与电台串音
+    workoutRadio.pause();
     if (alarmPrefs.enabled) {
       setCompletionModalOpen(true);
       setAlarmRinging(true);
@@ -363,6 +451,7 @@ export const WorkoutPage: React.FC = () => {
   useEffect(() => {
     return () => {
       workoutAlarm.stopAlarm();
+      workoutRadio.stop();
       void workoutAlarm.releaseWakeLock();
     };
   }, []);
@@ -527,18 +616,29 @@ export const WorkoutPage: React.FC = () => {
   const handleToggleRun = () => {
     const t = Date.now();
     setNowMs(t);
-    if (timer.status !== 'running' && alarmPrefs.enabled && alarmPrefs.soundEnabled) {
+    const starting = timer.status !== 'running';
+    if (starting && alarmPrefs.enabled && alarmPrefs.soundEnabled) {
       // 同步在用户点击回调内解锁 iOS Safari / 鸿蒙浏览器音频通道
       workoutAlarm.primeMedia(alarmPrefs.soundType);
     }
-    const nextTimer =
-      timer.status === 'running' ? pauseTimer(timer, t) : startTimer(timer, t);
+    if (radioPrefs.autoLinkTimer) {
+      if (starting) {
+        // 同步在点击手势内启动电台，兼容移动端自动播放限制
+        workoutRadio.play(activeRadioStation);
+      } else {
+        workoutRadio.pause();
+      }
+    }
+    const nextTimer = starting ? startTimer(timer, t) : pauseTimer(timer, t);
     setTimer(nextTimer);
     pushTimerStateToWatch(nextTimer);
   };
 
   const handleReset = () => {
     stopAllReminderAlerts();
+    if (radioPrefs.autoLinkTimer) {
+      workoutRadio.pause();
+    }
     const fresh = createInitialTimerState(timer.mode);
     setTimer(fresh);
     setNowMs(Date.now());
@@ -562,6 +662,9 @@ export const WorkoutPage: React.FC = () => {
 
   const handleSaveSession = async () => {
     stopAllReminderAlerts();
+    if (radioPrefs.autoLinkTimer) {
+      workoutRadio.pause();
+    }
     const t = Date.now();
     const paused = timer.status === 'running' ? pauseTimer(timer, t) : timer;
     const secs = getElapsedSeconds(paused, t);
@@ -637,6 +740,7 @@ export const WorkoutPage: React.FC = () => {
   };
 
   const handleTestReminder = () => {
+    workoutRadio.duckTemporarily(3500);
     const activePrefs: WorkoutAlarmPrefs = {
       ...alarmPrefs,
       enabled: true,
@@ -1034,6 +1138,26 @@ export const WorkoutPage: React.FC = () => {
               </div>
             )}
           </div>
+
+          {/* 免费音乐电台播放器（Radio Browser · 计时/锁屏/手表联动） */}
+          <WorkoutMusicCard
+            prefs={radioPrefs}
+            onChangePrefs={setRadioPrefs}
+            snapshot={radioSnapshot}
+            stations={allRadioStations}
+            activeStation={activeRadioStation}
+            onPlayStation={handleSelectAndPlayStation}
+            onTogglePlay={handleToggleRadioPlay}
+            onPrevStation={() => handleSwitchAdjacentStation(-1)}
+            onNextStation={() => handleSwitchAdjacentStation(1)}
+            onSelectDiscoveredStation={(st) =>
+              setRadioPrefs((prev) => ({
+                ...prev,
+                savedStations: mergeStationCatalog(prev.savedStations, [st]),
+              }))
+            }
+            canQueryServer={backendProvider === 'selfhosted'}
+          />
 
           {/* vivo WATCH GT 2 手表联动卡片（紧跟心率区，方便手机首屏操作） */}
           <div className="mt-4 w-full rounded-2xl border border-[#E8E0D5] bg-white p-3.5 sm:p-4">

@@ -35,6 +35,7 @@ import {
   recognizeNutritionWithVision,
 } from './vision.mjs';
 import { generateDailyRecipePlan } from './recipePlanner.mjs';
+import { queryRadioStations } from './radioCatalog.mjs';
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -53,15 +54,15 @@ const MIME_TYPES = {
 };
 
 const DEFAULT_APP_VERSION = {
-  versionCode: 8,
-  versionName: '1.2.2',
+  versionCode: 9,
+  versionName: '1.2.3',
   minSupportedCode: 1,
-  releasedAt: '2026-12-22',
+  releasedAt: '2026-12-23',
   changelog: [
-    '新增「今日菜谱推荐」：内置抖音收藏 16 道家常菜谱与 #03 五种肉类去腥秘籍，根据每日已选食材自动推荐可做菜品',
-    '支持「补齐缺料到今日」与「按此菜配齐今日食材」，自动从总库拉取缺料并同步计算当日建议克数',
-    '升级 AI 与本机三餐规划引擎：优先采用命中的收藏菜谱，自动附带去腥本命香料贴士与蒸米加水公式',
-    '总库补齐牛腩、猪排骨、猪梅花肉、茼蒿、豆角、洋葱、菠萝 7 项菜谱核心食材',
+    '爬楼梯锻炼新增免费运动电台播放器（Radio Browser），内置 9 个实测可用国内/燃脂/拉伸直连电台，支持在线搜台与星标收藏',
+    '支持与爬楼梯计时器自动联动（开始即播、暂停/打卡自动暂停）、30 分钟结束响铃前自动暂停避免串音、试听提醒自动压低音量',
+    '接入 Media Session API，支持安卓锁屏通知栏与 vivo WATCH GT 2 媒体控制页直接暂停/切台，切去喝水或饮食页不断音',
+    '保留抖音收藏 16 道菜谱推荐与 BLE 心率广播直连等全部能力',
   ],
 };
 
@@ -320,6 +321,16 @@ export function createFitJournalServer({
 
       if (urlPath === '/api/app/version' && method === 'GET') {
         sendJson(res, 200, readAppVersionInfo(releasesDir));
+        return;
+      }
+
+      if (urlPath === '/api/radio/stations' && method === 'GET') {
+        const parsedUrl = new URL(rawUrl, 'http://localhost');
+        const category = parsedUrl.searchParams.get('category') || 'all';
+        const q = parsedUrl.searchParams.get('q') || '';
+        const live = parsedUrl.searchParams.get('live') !== '0';
+        const result = await queryRadioStations({ category, q, live });
+        sendJson(res, 200, result);
         return;
       }
 

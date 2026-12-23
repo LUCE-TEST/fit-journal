@@ -636,6 +636,27 @@ describe('Self-Hosted SQLite Backend Integration', () => {
       expect(pageRes.status).toBe(200);
       expect(pageRes.headers.get('content-type')).toContain('text/html');
       expect(await pageRes.text()).toContain('download page');
+
+      const radioAll = await api(baseUrl, '/api/radio/stations?live=0');
+      expect(radioAll.status).toBe(200);
+      expect(radioAll.json.source).toBe('preset_fallback');
+      expect(radioAll.json.stations.length).toBe(9);
+      for (const st of radioAll.json.stations) {
+        expect(st.streamUrl).toMatch(/^https?:\/\//i);
+        expect(st.streamUrl).not.toMatch(/\.m3u8(\?|$)/i);
+      }
+
+      const radioWorkout = await api(
+        baseUrl,
+        '/api/radio/stations?category=workout&live=0'
+      );
+      expect(radioWorkout.status).toBe(200);
+      expect(radioWorkout.json.stations.length).toBeGreaterThanOrEqual(2);
+      expect(
+        radioWorkout.json.stations.every(
+          (s: { category: string }) => s.category === 'workout'
+        )
+      ).toBe(true);
     } finally {
       await srv.close();
     }

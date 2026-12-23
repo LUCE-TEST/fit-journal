@@ -1,4 +1,5 @@
 import type { MasterFoodEntry } from '../data/masterFoodCatalog';
+import type { RadioStation } from '../data/radioStations';
 import type {
   DailyRecipePlan,
   DietFormula,
@@ -274,6 +275,25 @@ export async function requestDailyRecipePlan(payload: {
     method: 'POST',
     body: JSON.stringify(payload),
   });
+}
+
+export async function fetchRadioStations(params?: {
+  category?: string;
+  q?: string;
+}): Promise<{
+  stations: RadioStation[];
+  source: 'live' | 'preset_fallback';
+  updatedAt?: string;
+}> {
+  const qs = new URLSearchParams();
+  if (params?.category) qs.set('category', params.category);
+  if (params?.q) qs.set('q', params.q);
+  const query = qs.toString();
+  return apiRequest(
+    `/api/radio/stations${query ? `?${query}` : ''}`,
+    { method: 'GET' },
+    false
+  );
 }
 
 export class SelfHostedRepository implements DataRepository {
